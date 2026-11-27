@@ -10,7 +10,7 @@ import { createApp } from '../app.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-auth-'));
 const db = openDb(join(dir, 'test.db'));
-const ADMIN = { adminName: 'admin', adminEmail: 'admin@example.edu.ph', adminPassword: 'admin123' };
+const ADMIN = { adminName: 'admin', adminEmail: 'admin@example.edu.ph', adminPassword: 'admin12345' };
 const STUDENT = { studentName: 'student', studentEmail: 'student@example.com', studentPassword: 'student123' };
 seed(db, { ...ADMIN, ...STUDENT });
 

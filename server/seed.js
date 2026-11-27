@@ -5,6 +5,7 @@ import { hashPassword, passwordProblems } from './auth.js';
 /** Accounts requested for first secure initialization. */
 const INITIAL_ADMIN_EMAIL = 'jjardeleza@paterostechnologicalcollege.edu.ph';
 const INITIAL_ADMIN_NAME = 'admin';
+const INITIAL_ADMIN_PASSWORD = 'admin12345';
 const INITIAL_STUDENT_NAME = 'student';
 const INITIAL_STUDENT_EMAIL = 'student@example.com';
 
