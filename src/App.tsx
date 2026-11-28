@@ -1,7 +1,7 @@
 import React from 'react';
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
-import { isStaticMode, routerMode } from './lib/mode';
+import { routerMode } from './lib/mode';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { RequireAuth } from './components/RequireAuth';
 import { SiteLayout } from './components/site/SiteLayout';
@@ -125,8 +125,7 @@ export function App() {
               <Route path="settings" element={<Settings />} />
             </Route>
 
-            {!isStaticMode() ? (
-            <Route
+            {<Route
               path="/admin"
               element={
                 <RequireAuth roles={['admin', 'guidance']}>
@@ -144,11 +143,7 @@ export function App() {
               <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />
-            </Route>
-
-            ) : (
-              <Route path="/admin" element={<Navigate to="/" replace />} />
-            )}
+            </Route>}
 
             <Route path="/landing" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
