@@ -3,9 +3,9 @@
  *
  * The static build has no server, so this module answers the same requests the
  * React pages make, using localStorage and the shared deterministic scoring
- * engine. It is deliberately small: only student-facing routes are handled.
- * Administrator, email and cross-device features stay in the optional Node
- * backend (see server/) and are not simulated here.
+ * engine. Student routes and a read-only administrator area are answered from
+ * the local database. Email delivery, Google sign-in and content editing stay
+ * in the optional Node backend (see server/) and are not simulated here.
  */
 import { ALGORITHM_VERSION, compareResults, labelFor, scoreAssessment } from '../../../shared/engine.js';
 import type { ActivitySeed, ContentQuestion, StrandSeed } from '../../../shared/content.js';
@@ -39,6 +39,7 @@ import type {
 import { ApiError } from '../apiError';
 import { STATIC_STORAGE_NOTICE } from '../mode';
 import { hashPassword, passwordProblems, verifyPassword } from './passwords';
+import { demoAccountFor, type DemoAccount } from './demoAccounts';
 import { ensureProfile, nextId, readDb, updateDb, writeDb } from './store';
 import type {
   LocalAssessmentRecord,
@@ -67,7 +68,7 @@ function publicUser(user: LocalUserRecord): User {
     id: user.id,
     name: user.name,
     email: user.email,
-    role: 'student',
+    role: user.role,
     status: user.status,
     emailVerified: Boolean(user.verifiedAt),
     emailVerifiedAt: user.verifiedAt,
@@ -309,6 +310,7 @@ function ownProgram(db: LocalDatabase, id: number, userId: number): LocalProgram
 function finishWithSession(db: LocalDatabase, user: LocalUserRecord, remember: boolean): void {
   const hours = remember ? SESSION_REMEMBER_HOURS : SESSION_HOURS;
   const token = `${user.id}.${window.crypto.getRandomValues(new Uint32Array(2)).join('.')}`;
+  user.lastLoginAt = now();
   db.session = { userId: user.id, token, expiresAt: new Date(Date.now() + hours * 60 * 60 * 1000).toISOString() };
   writeDb(db);
 }
@@ -388,6 +390,10 @@ async function register(body: Record<string, unknown>): Promise<unknown> {
 async function login(body: Record<string, unknown>): Promise<unknown> {
   const email = text(body.email, 'Email', { min: 3, max: 160 }).toLowerCase();
   const password = typeof body.password === 'string' ? body.password : '';
+  const demo = demoAccountFor(email, password);
+  if (demo && !readDb().users.some((row) => row.email === email)) {
+    await provisionDemoAccount(demo);
+  }
   const db = readDb();
   const user = db.users.find((row) => row.email === email);
   if (!user) throw new ApiError(401, 'INVALID_CREDENTIALS', 'The email or password is incorrect.');
@@ -739,6 +745,443 @@ export async function localRequest<T>(path: string, method: Method = 'GET', body
   }
 
   return readDbRoute<T>(route, pathname, method, payload, path.split('?')[1] ?? '');
+}
+
+/* ------------------------------------------------------------ admin routes */
+
+function requireAdmin(db: LocalDatabase): LocalUserRecord {
+  const user = requireUser(db);
+  if (user.role !== 'admin') throw new ApiError(403, 'FORBIDDEN', 'Administrator access is required.');
+  return user;
+}
+
+function studentUsers(db: LocalDatabase): LocalUserRecord[] {
+  return db.users.filter((user) => user.role === 'student');
+}
+
+/**
+ * The published demo accounts are created on first use. They are published on
+ * purpose for the static demo, and they only ever touch this browser's data.
+ */
+async function provisionDemoAccount(demo: DemoAccount): Promise<void> {
+  const passwordHash = await hashPassword(demo.password);
+  updateDb((db) => {
+    if (db.users.some((row) => row.email === demo.email)) return;
+    const user: LocalUserRecord = {
+      id: nextId(db),
+      name: demo.name,
+      email: demo.email,
+      passwordHash,
+      role: demo.role,
+      status: 'active',
+      verifiedAt: now(),
+      theme: demo.role === 'admin' ? 'blue' : 'green',
+      createdAt: now(),
+      lastLoginAt: null
+    };
+    db.users.push(user);
+    if (demo.role === 'student') {
+      const year = enrollmentYear();
+      const profile = ensureProfile(db, user.id);
+      profile.gradeLevel = 'Grade 8';
+      profile.gradeConfirmedAt = now();
+      profile.gradeEnrolledYear = year;
+      profile.grade9EnrolledYear = null;
+      profile.accountExpiresAt = accountExpiration('Grade 8', year);
+      profile.school = 'STRANDPATH demo school';
+      profile.consentAt = now();
+      profile.updatedAt = now();
+    }
+  });
+}
+
+function adminOverview(db: LocalDatabase): unknown {
+  const students = studentUsers(db);
+  const ids = new Set(students.map((student) => student.id));
+  const submitted = db.assessments.filter((row) => row.status === 'submitted' && ids.has(row.userId));
+  const pre = submitted.filter((row) => row.type === 'pre');
+  const post = submitted.filter((row) => row.type === 'post');
+  const preUsers = new Set(pre.map((row) => row.userId));
+  const postUsers = new Set(post.map((row) => row.userId));
+  const programs = db.programs.filter((row) => ids.has(row.userId));
+  const activities = programs.flatMap((program) => program.activities);
+  const tickets = db.tickets.filter((row) => ids.has(row.userId));
+  const millis = Date.now();
+  const weekAgo = millis - 7 * 24 * 60 * 60 * 1000;
+  const monthAgo = millis - 30 * 24 * 60 * 60 * 1000;
+  const gradeDistribution: Record<string, number> = {};
+  for (const student of students) {
+    const grade = db.profiles[String(student.id)]?.gradeLevel;
+    if (grade) gradeDistribution[grade] = (gradeDistribution[grade] ?? 0) + 1;
+  }
+  const expired = students.filter((student) => {
+    const expires = db.profiles[String(student.id)]?.accountExpiresAt;
+    return Boolean(expires && new Date(expires).getTime() <= millis);
+  }).length;
+  const selections = students.filter((student) => db.profiles[String(student.id)]?.selectedStrand).length;
+
+  return {
+    counts: {
+      students: students.length,
+      activeStudents: students.filter((student) => student.status === 'active').length,
+      submitted: submitted.length,
+      pre: pre.length,
+      post: post.length,
+      activePrograms: programs.filter((program) => program.status === 'active').length,
+      completedPrograms: programs.filter((program) => program.status === 'completed').length,
+      completedActivities: activities.filter((activity) => activity.status === 'completed').length,
+      openTickets: tickets.filter((ticket) => ticket.status === 'open' || ticket.status === 'in_review').length,
+      assessmentCompletionRate: students.length ? Math.round((preUsers.size / students.length) * 100) : 0,
+      selectionRate: students.length ? Math.round((selections / students.length) * 100) : 0,
+      verifiedStudents: students.filter((student) => Boolean(student.verifiedAt)).length,
+      unverifiedStudents: students.filter((student) => !student.verifiedAt).length,
+      suspendedStudents: students.filter((student) => student.status === 'suspended').length,
+      expiredStudents: expired,
+      gradeDistribution,
+      newStudents7d: students.filter((student) => new Date(student.createdAt).getTime() >= weekAgo).length,
+      newStudents30d: students.filter((student) => new Date(student.createdAt).getTime() >= monthAgo).length,
+      postParticipants: postUsers.size,
+      studentsWithPrograms: new Set(programs.map((program) => program.userId)).size,
+      highPriorityTickets: tickets.filter(
+        (ticket) => ticket.priority === 'high' && ticket.status !== 'resolved' && ticket.status !== 'closed'
+      ).length
+    },
+    recentLogs: [],
+    recentAssessments: [...submitted]
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
+      .slice(0, 6)
+      .map((row) => ({
+        id: row.id,
+        type: row.type,
+        submittedAt: row.submittedAt ?? '',
+        student: db.users.find((user) => user.id === row.userId)?.name ?? 'Student'
+      })),
+    recentRegistrations: [...students]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 6)
+      .map((student) => ({
+        id: student.id,
+        name: student.name,
+        email: student.email,
+        verified: Boolean(student.verifiedAt),
+        createdAt: student.createdAt
+      }))
+  };
+}
+
+function adminStudentRows(db: LocalDatabase, search: string): unknown {
+  const params = new URLSearchParams(search);
+  const term = (params.get('search') ?? '').trim().toLowerCase();
+  const status = params.get('status') ?? '';
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(params.get('pageSize')) || 25));
+  const rows = studentUsers(db)
+    .filter((student) => !term || student.name.toLowerCase().includes(term) || student.email.toLowerCase().includes(term))
+    .filter((student) => !status || student.status === status)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const slice = rows.slice((page - 1) * pageSize, page * pageSize);
+
+  return {
+    students: slice.map((student) => ({
+      id: student.id,
+      name: student.name,
+      email: student.email,
+      status: student.status,
+      emailVerified: Boolean(student.verifiedAt),
+      gradeLevel: db.profiles[String(student.id)]?.gradeLevel ?? null,
+      school: db.profiles[String(student.id)]?.school ?? null,
+      createdAt: student.createdAt,
+      lastLoginAt: student.lastLoginAt ?? null,
+      assessments: db.assessments.filter((row) => row.userId === student.id && row.status === 'submitted').length,
+      selections: db.assessments.filter((row) => row.userId === student.id && row.selectedStrand).length,
+      activePrograms: db.programs.filter((row) => row.userId === student.id && row.status === 'active').length
+    })),
+    pagination: { page, pageSize, total, pages }
+  };
+}
+
+function adminStudentDetail(db: LocalDatabase, id: number): unknown {
+  const student = db.users.find((user) => user.id === id && user.role === 'student');
+  if (!student) throw new ApiError(404, 'STUDENT_NOT_FOUND', 'Student not found');
+  const profile = db.profiles[String(student.id)] ?? null;
+  return {
+    student: {
+      id: student.id,
+      name: student.name,
+      email: student.email,
+      status: student.status,
+      createdAt: student.createdAt,
+      lastLoginAt: student.lastLoginAt ?? null
+    },
+    profile: profile
+      ? {
+          gradeLevel: profile.gradeLevel,
+          school: profile.school,
+          city: profile.city,
+          interests: profile.interests,
+          strengths: profile.strengths,
+          goals: profile.goals,
+          learningPreference: profile.learningPreference,
+          careerInterest: profile.careerInterest,
+          selectedStrand: profile.selectedStrand,
+          consentAt: profile.consentAt
+        }
+      : null,
+    assessments: db.assessments
+      .filter((row) => row.userId === student.id && row.status === 'submitted')
+      .map(assessmentSummary),
+    programs: db.programs
+      .filter((row) => row.userId === student.id)
+      .map((program) => {
+        const total = program.activities.length;
+        const completed = program.activities.filter((activity) => activity.status === 'completed').length;
+        return {
+          id: program.id,
+          name: program.name,
+          status: program.status,
+          strand: program.strandSlug,
+          createdAt: program.createdAt,
+          progress: { total, completed, percent: total ? Math.round((completed / total) * 100) : 0 }
+        };
+      }),
+    tickets: db.tickets.filter((row) => row.userId === student.id).map(ticketPayload)
+  };
+}
+
+function adminAnalytics(db: LocalDatabase): unknown {
+  const students = studentUsers(db);
+  const submitted = db.assessments.filter((row) => row.status === 'submitted');
+  const pre = submitted.filter((row) => row.type === 'pre');
+  const post = submitted.filter((row) => row.type === 'post');
+  const preUsers = new Set(pre.map((row) => row.userId));
+  const recommendationDistribution: Record<string, number> = {};
+  const selectionDistribution: Record<string, number> = {};
+  for (const student of students) {
+    const latest = pre
+      .filter((row) => row.userId === student.id && row.result)
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))[0];
+    const code = latest?.result?.ranked?.[0]?.code;
+    if (code) recommendationDistribution[code] = (recommendationDistribution[code] ?? 0) + 1;
+    const selected = db.profiles[String(student.id)]?.selectedStrand;
+    if (selected) selectionDistribution[selected] = (selectionDistribution[selected] ?? 0) + 1;
+  }
+  const programs = db.programs;
+  const activities = programs.flatMap((program) => program.activities);
+  const statusCounts = (values: string[]) => {
+    const counts: Record<string, number> = {};
+    for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
+    return Object.entries(counts).map(([status, n]) => ({ status, n }));
+  };
+
+  return {
+    students: students.length,
+    assessments: { pre: pre.length, post: post.length },
+    completionRate: students.length ? Math.round((preUsers.size / students.length) * 100) : 0,
+    recommendationDistribution,
+    selectionDistribution,
+    programs: statusCounts(programs.map((program) => program.status)),
+    activities: statusCounts(activities.map((activity) => activity.status)),
+    activityCompletionRate: activities.length
+      ? Math.round((activities.filter((activity) => activity.status === 'completed').length / activities.length) * 100)
+      : 0,
+    reassessmentRate: preUsers.size
+      ? Math.round((post.filter((row) => preUsers.has(row.userId)).length / preUsers.size) * 100)
+      : 0
+  };
+}
+
+function adminVersions(db: LocalDatabase): unknown {
+  const questions = questionnaireMeta().questions;
+  return {
+    versions: [
+      {
+        id: 1,
+        version: QUESTIONNAIRE_V1.version,
+        title: QUESTIONNAIRE_V1.title,
+        status: 'active',
+        validationStatus: 'validated',
+        validatedAt: null,
+        notes: QUESTIONNAIRE_V1.notes,
+        createdAt: now(),
+        activatedAt: null,
+        questionCount: questions.length,
+        enabledCount: questions.length,
+        submissionCount: db.assessments.filter((row) => row.status === 'submitted').length
+      }
+    ]
+  };
+}
+
+function adminActivities(db: LocalDatabase): unknown {
+  return ACTIVITIES.map((activity, index) => ({
+    id: index + 1,
+    slug: activity.slug,
+    title: activity.title,
+    type: activity.type,
+    targetCategory: activity.targetCategory,
+    targetCategoryLabel: CATEGORIES[activity.targetCategory]?.label ?? activity.targetCategory,
+    tier: activity.tier,
+    difficulty: activity.difficulty,
+    minutes: activity.minutes,
+    objectives: activity.objectives,
+    instructions: activity.instructions,
+    completionCriteria: activity.completionCriteria,
+    check: activity.check,
+    active: true,
+    attached: db.programs.filter((program) => program.activities.some((row) => row.activitySlug === activity.slug)).length
+  }));
+}
+
+function adminTicketRows(db: LocalDatabase, status: string): unknown {
+  return db.tickets
+    .filter((ticket) => !status || ticket.status === status)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map((ticket) => {
+      const student = db.users.find((user) => user.id === ticket.userId);
+      return {
+        id: ticket.id,
+        subject: ticket.subject,
+        category: ticket.category,
+        status: ticket.status,
+        priority: ticket.priority,
+        studentName: student?.name ?? 'Student',
+        studentEmail: student?.email ?? '',
+        messageCount: ticket.messages.length,
+        createdAt: ticket.createdAt,
+        updatedAt: ticket.updatedAt
+      };
+    });
+}
+
+function adminRoute<T>(
+  pathname: string,
+  method: Method,
+  payload: Record<string, unknown>,
+  search: string,
+  db: LocalDatabase
+): T {
+  requireAdmin(db);
+
+  if (method === 'GET' && pathname === '/admin/overview') return adminOverview(db) as T;
+  if (method === 'GET' && pathname === '/admin/students') return adminStudentRows(db, search) as T;
+  if (method === 'GET' && pathname === '/admin/analytics') return adminAnalytics(db) as T;
+  if (method === 'GET' && pathname === '/admin/logs') return { logs: [] } as T;
+  if (method === 'GET' && pathname === '/admin/settings') {
+    return {
+      settings: db.settings,
+      questionnaire: {
+        version: QUESTIONNAIRE_V1.version,
+        status: 'active',
+        activated_at: null
+      },
+      staff: db.users
+        .filter((user) => user.role === 'admin')
+        .map((user) => ({ id: user.id, name: user.name, email: user.email, role: user.role }))
+    } as T;
+  }
+  if (method === 'GET' && pathname === '/admin/questionnaires') return adminVersions(db) as T;
+  if (method === 'GET' && pathname === '/admin/strands') {
+    return {
+      strands: STRANDS.map(strandPayload),
+      categories: CATEGORY_KEYS.map((key) => ({ key, label: CATEGORIES[key].label }))
+    } as T;
+  }
+  if (method === 'GET' && pathname === '/admin/activities') {
+    return {
+      activities: adminActivities(db),
+      categories: CATEGORY_KEYS.map((key) => ({ key, label: CATEGORIES[key].label }))
+    } as T;
+  }
+  if (method === 'GET' && pathname === '/admin/tickets') {
+    return { tickets: adminTicketRows(db, new URLSearchParams(search).get('status') ?? '') } as T;
+  }
+
+  const studentMatch = pathname.match(/^\/admin\/students\/(\d+)$/);
+  if (studentMatch && method === 'GET') return adminStudentDetail(db, Number(studentMatch[1])) as T;
+  if (studentMatch && method === 'PATCH') {
+    const id = Number(studentMatch[1]);
+    const student = db.users.find((user) => user.id === id && user.role === 'student');
+    if (!student) throw new ApiError(404, 'STUDENT_NOT_FOUND', 'Student not found');
+    const status = payload.status;
+    if (status !== 'active' && status !== 'suspended') {
+      throw new ApiError(400, 'INVALID_STATUS', 'Status must be active or suspended.');
+    }
+    return updateDb((current) => {
+      const target = current.users.find((user) => user.id === id);
+      if (target) target.status = status;
+      return { ok: true, status } as T;
+    });
+  }
+
+  const versionMatch = pathname.match(/^\/admin\/questionnaires\/(\d+)$/);
+  if (versionMatch && method === 'GET') return { questions: questionnaireMeta().questions } as T;
+
+  const ticketMatch = pathname.match(/^\/admin\/tickets\/(\d+)$/);
+  if (ticketMatch) {
+    const id = Number(ticketMatch[1]);
+    const ticket = db.tickets.find((row) => row.id === id);
+    if (!ticket) throw new ApiError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
+    if (method === 'GET') {
+      const student = db.users.find((user) => user.id === ticket.userId);
+      return {
+        ticket: {
+          ...ticketPayload(ticket),
+          student: student ? { id: student.id, name: student.name, email: student.email } : undefined
+        }
+      } as T;
+    }
+    if (method === 'PATCH') {
+      const status = payload.status;
+      const priority = payload.priority;
+      return updateDb((current) => {
+        const target = current.tickets.find((row) => row.id === id);
+        if (!target) throw new ApiError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
+        if (status === 'open' || status === 'in_review' || status === 'resolved' || status === 'closed') {
+          target.status = status;
+        }
+        if (priority === 'low' || priority === 'normal' || priority === 'high') target.priority = priority;
+        target.updatedAt = now();
+        return { ticket: ticketPayload(target) } as T;
+      });
+    }
+  }
+
+  const messageMatch = pathname.match(/^\/admin\/tickets\/(\d+)\/messages$/);
+  if (messageMatch && method === 'POST') {
+    const id = Number(messageMatch[1]);
+    const admin = requireAdmin(readDb());
+    const body = text(payload.body, 'Reply', { min: 2, max: 4000 });
+    return updateDb((current) => {
+      const ticket = current.tickets.find((row) => row.id === id);
+      if (!ticket) throw new ApiError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
+      ticket.messages.push({ id: nextId(current), authorRole: 'admin', authorName: admin.name, body, createdAt: now() });
+      ticket.updatedAt = now();
+      return { ticket: ticketPayload(ticket) } as T;
+    });
+  }
+
+  if (method === 'PUT' && pathname === '/admin/settings') {
+    const retentionMonths = Number(payload.retentionMonths);
+    return updateDb((current) => {
+      current.settings = {
+        retentionMonths: Number.isFinite(retentionMonths) && retentionMonths > 0 ? Math.round(retentionMonths) : current.settings.retentionMonths,
+        supportEmail: typeof payload.supportEmail === 'string' ? payload.supportEmail.slice(0, 160) : current.settings.supportEmail,
+        notice: typeof payload.notice === 'string' ? payload.notice.slice(0, 2000) : current.settings.notice
+      };
+      return { ok: true, settings: current.settings } as T;
+    });
+  }
+
+  if (method !== 'GET') {
+    throw new ApiError(
+      403,
+      'STATIC_READ_ONLY',
+      'Content editing is turned off in the static demo, which has no server to save to. Deploy the optional server for full administration.'
+    );
+  }
+  throw new ApiError(404, 'NOT_FOUND', `No static handler for ${method} ${pathname}`);
 }
 
 function readDbRoute<T>(
@@ -1246,9 +1689,12 @@ function readDbRoute<T>(
     });
   }
 
-  // The administrator area and email confirmations are not available in a
-  // static deployment; they need the optional Node backend.
-  if (pathname.startsWith('/admin') || pathname === '/ai/status' || pathname.startsWith('/coach') || pathname.startsWith('/support/messages')) {
+  // ---- administration, answered from the local browser database
+  if (pathname.startsWith('/admin')) return adminRoute<T>(pathname, method, payload, search, db);
+
+  // Email confirmation, the AI assistant and staff replies need the optional
+  // Node backend; they are not simulated here.
+  if (pathname === '/ai/status' || pathname.startsWith('/coach') || pathname.startsWith('/support/messages')) {
     throw new ApiError(
       404,
       'STATIC_UNAVAILABLE',

@@ -1,4 +1,4 @@
-import type { LocalDatabase, LocalProfileRecord } from './types';
+import type { LocalDatabase, LocalProfileRecord, LocalSettingsRecord } from './types';
 
 const STORAGE_KEY = 'strandpath.static.v1';
 
@@ -22,6 +22,15 @@ function emptyProfile(): LocalProfileRecord {
   };
 }
 
+function defaultSettings(): LocalSettingsRecord {
+  return {
+    retentionMonths: 24,
+    supportEmail: 'support@strandpath.local',
+    notice:
+      'This static build keeps every record in this browser only. Nothing is sent to a school database, and clearing browser data deletes it.'
+  };
+}
+
 function emptyDatabase(): LocalDatabase {
   return {
     version: 1,
@@ -32,6 +41,7 @@ function emptyDatabase(): LocalDatabase {
     programs: [],
     tickets: [],
     notifications: [],
+    settings: defaultSettings(),
     session: null
   };
 }
@@ -52,6 +62,7 @@ export function readDb(): LocalDatabase {
       programs: Array.isArray(parsed.programs) ? parsed.programs : [],
       tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      settings: parsed.settings ?? defaultSettings(),
       session: parsed.session ?? null
     };
   } catch {

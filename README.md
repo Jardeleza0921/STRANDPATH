@@ -139,9 +139,20 @@ Other commands:
 
 No environment variables or secrets are required for the static application. Server mode requires the Google variables documented in `docs/GOOGLE_AUTH.md` and an administrator password as described below. No password is stored in the repository.
 
+### Demo accounts on the published static site
+
+The published site has no server, so it ships two fixed demonstration accounts. They are published on purpose so the student and administrator areas can both be opened on the live link, and they are created in the visitor's browser the first time they are used. Signing in on `/login` offers a button that fills either one in.
+
+| Area | Email | Password |
+| --- | --- | --- |
+| Administrator | `admin@strandpath.demo` | `admin12345` |
+| Student | `student@strandpath.demo` | `student12345` |
+
+These credentials protect nothing: any visitor can read them in `src/lib/local/demoAccounts.ts`. The demo administrator only sees the accounts and results stored in the same browser, so treat its dashboard as a demonstration of the interface, not as school oversight. Anyone can still create their own student account from `/register`. Real administrator accounts with real separation exist only in the optional Node API, described next.
+
 ### Creating the administrator account (server mode)
 
-The published static site cannot create administrators: every account it creates is a Student. Administrator accounts exist only in the optional Node API, and the seed script provisions them from environment variables.
+This section applies to server mode (`VITE_API_MODE=server`). There, administrator accounts exist only in the Node API and the seed script provisions them from environment variables.
 
 1. **Choose the credentials.** Export them in the shell that runs the seed:
 

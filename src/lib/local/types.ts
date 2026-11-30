@@ -5,11 +5,19 @@ export interface LocalUserRecord {
   name: string;
   email: string;
   passwordHash: string;
-  role: 'student';
+  role: 'student' | 'admin';
   status: 'active' | 'suspended';
   verifiedAt: string | null;
   theme: ThemeName;
   createdAt: string;
+  lastLoginAt?: string | null;
+}
+
+/** Settings the administrator area can change, stored with the local database. */
+export interface LocalSettingsRecord {
+  retentionMonths: number;
+  supportEmail: string;
+  notice: string;
 }
 
 export interface LocalProfileRecord {
@@ -156,5 +164,6 @@ export interface LocalDatabase {
   programs: LocalProgramRecord[];
   tickets: LocalTicketRecord[];
   notifications: LocalNotificationRecord[];
+  settings: LocalSettingsRecord;
   session: LocalSession | null;
 }
