@@ -76,62 +76,47 @@ export function AppShell() {
   }, [open]);
 
   const close = () => setOpen(false);
+  const initials = user?.name?.slice(0, 2).toUpperCase() ?? 'SP';
 
-  const sidebar = (
+  // `showBrand` is false inside the mobile drawer, where the header already
+  // shows the logo directly above the panel.
+  const sidebar = (showBrand: boolean) => (
     <div className="flex h-full flex-col">
-      <Link to="/app" className="px-2" aria-label="StrandPath dashboard" onClick={close}>
-        <Logo size={26} inverted />
-      </Link>
-      <div className="mt-4 px-2">
+      {showBrand && (
+        <Link to="/app" className="px-1" aria-label="StrandPath dashboard" onClick={close}>
+          <Logo size={26} inverted />
+        </Link>
+      )}
+      <p
+        className={`px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-panel-muted ${
+          showBrand ? 'mt-4' : ''
+        }`}
+      >
+        Student workspace
+      </p>
+      <div className="mt-3 px-0.5">
         <ThemeSwitcher onDark />
       </div>
+
       <nav aria-label="Student application" className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
         {nav.map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            onClick={close}
-            className={({ isActive }) =>
-              [
-                'flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-all duration-150',
-                isActive
-                  ? 'bg-white/10 font-semibold text-panel-ink shadow-[inset_0_1px_0_rgba(255,255,255,.12)]'
-                  : 'text-panel-muted hover:bg-white/5 hover:text-panel-ink'
-              ].join(' ')
-            }
-          >
-            <Icon className="h-[17px] w-[17px]" aria-hidden />
+          <NavLink key={to} to={to} end={end} onClick={close} className="sp-nav-item">
+            <Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
             {label}
           </NavLink>
         ))}
       </nav>
+
       <div className="mt-3 border-t border-white/10 pt-3">
         {account.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            onClick={close}
-            className={({ isActive }) =>
-              [
-                'flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-all duration-150',
-                isActive
-                  ? 'bg-white/10 font-semibold text-panel-ink'
-                  : 'text-panel-muted hover:bg-white/5 hover:text-panel-ink'
-              ].join(' ')
-            }
-          >
-            <Icon className="h-[17px] w-[17px]" aria-hidden />
+          <NavLink key={to} to={to} onClick={close} className="sp-nav-item">
+            <Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
             {label}
           </NavLink>
         ))}
         {user?.role === 'admin' && (
-          <Link
-            to="/admin"
-            onClick={close}
-            className="flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-panel-ink hover:bg-white/5"
-          >
-            <BarChart3Icon className="h-[17px] w-[17px]" aria-hidden />
+          <Link to="/admin" onClick={close} className="sp-nav-item">
+            <BarChart3Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
             Admin area
           </Link>
         )}
@@ -142,15 +127,19 @@ export function AppShell() {
             await logout();
             navigate('/login');
           }}
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13px] text-panel-muted hover:bg-white/5 hover:text-panel-ink"
+          className="sp-nav-item w-full text-left"
         >
-          <LogOutIcon className="h-[17px] w-[17px]" aria-hidden />
+          <LogOutIcon className="h-[17px] w-[17px] shrink-0" aria-hidden />
           Sign out
         </button>
       </div>
-      <div className="mt-3 flex items-center gap-3 rounded-md bg-white/10 px-3 py-3">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-[12px] font-medium text-panel-ink" aria-hidden>
-          {user?.name?.slice(0, 2).toUpperCase() ?? 'SP'}
+
+      <div className="mt-3 flex items-center gap-3 rounded-lg bg-white/10 px-3 py-3">
+        <span
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-[12px] font-semibold text-panel-ink"
+          aria-hidden
+        >
+          {initials}
         </span>
         <div className="min-w-0">
           <p className="truncate text-[13px] font-medium text-panel-ink">{user?.name}</p>
@@ -163,7 +152,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen w-full bg-canvas">
       <aside className="sp-panel sticky top-0 hidden h-screen w-[258px] shrink-0 rounded-none border-y-0 border-l-0 px-4 py-5 lg:block">
-        {sidebar}
+        {sidebar(true)}
       </aside>
 
       {/* One overlay and one panel, rendered once. The header stays above both so
@@ -186,9 +175,9 @@ export function AppShell() {
           <div
             ref={panelRef}
             tabIndex={-1}
-            className="sp-panel absolute inset-y-0 left-0 w-[280px] max-w-[85vw] overflow-y-auto rounded-none p-4 outline-none"
+            className="sp-panel absolute bottom-0 left-0 top-14 w-[280px] max-w-[85vw] overflow-y-auto rounded-none rounded-tr-lg p-4 outline-none"
           >
-            {sidebar}
+            {sidebar(false)}
           </div>
         </div>
       )}
@@ -209,7 +198,14 @@ export function AppShell() {
           <Link to="/app" aria-label="StrandPath dashboard" onClick={close} className="min-w-0">
             <Logo size={24} inverted />
           </Link>
-          <span aria-hidden className="h-9 w-9 shrink-0" />
+          <Link
+            to="/app/profile"
+            onClick={close}
+            aria-label="My profile"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
+          >
+            {initials}
+          </Link>
         </header>
 
         {user && !user.emailVerified && (

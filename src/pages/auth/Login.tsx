@@ -9,7 +9,6 @@ import { PasswordInput } from '../../components/auth/PasswordInput';
 import { GoogleButton } from '../../components/auth/GoogleButton';
 import { errorMessage } from '../../lib/api';
 import { isStaticMode } from '../../lib/mode';
-import { DEMO_ACCOUNTS } from '../../lib/local/demoAccounts';
 
 const OAUTH_MESSAGES: Record<string, string> = {
   google_not_configured: 'Google sign-in is not configured on this server yet.',
@@ -137,36 +136,6 @@ export function Login() {
         </Button>
       </form>
 
-      {isStaticMode() && (
-        <div className="mt-5 rounded-[14px] border border-line bg-canvas/70 p-4">
-          <p className="text-[12.5px] font-semibold text-ink">Demo accounts on this published site</p>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
-            Pick one to fill the form, then sign in. Each opens a different area, and both are created in this browser the
-            first time you use them.
-          </p>
-          <div className="mt-3 grid gap-2">
-            {DEMO_ACCOUNTS.map((account) => (
-              <button
-                key={account.email}
-                type="button"
-                onClick={() => {
-                  setEmail(account.email);
-                  setPassword(account.password);
-                  setError(null);
-                }}
-                className="rounded-[10px] border border-line bg-surface px-3 py-2 text-left transition hover:border-brand"
-              >
-                <span className="text-[12px] font-semibold capitalize text-ink">{account.role}</span>
-                <span className="ml-2 text-[11.5px] text-muted">
-                  {account.email} · {account.password}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-faint">{account.description}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {!isStaticMode() && (
         <>
           <div className="my-5 flex items-center gap-3">
@@ -187,7 +156,7 @@ export function Login() {
       </p>
       <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
         {isStaticMode()
-          ? 'The demo administrator and every student account exist only in this browser; clearing site data deletes them. Anyone can create a student account.'
+          ? 'Accounts created on this browser build are stored on this device only; clearing site data removes them. Anyone can create a student account.'
           : 'Staff accounts are provisioned by the school and must replace their initial password at first sign-in.'}
       </p>
     </AuthFrame>

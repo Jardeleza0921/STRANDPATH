@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ActivityIcon,
+  ArrowLeftIcon,
   BarChart3Icon,
   ClipboardListIcon,
   FileClockIcon,
   LayoutDashboardIcon,
+  LayersIcon,
   LifeBuoyIcon,
   LogOutIcon,
   MenuIcon,
@@ -21,7 +23,7 @@ const nav = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboardIcon, end: true },
   { to: '/admin/students', label: 'Students', icon: UsersIcon },
   { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon },
-  { to: '/admin/strands', label: 'Strands', icon: FileClockIcon },
+  { to: '/admin/strands', label: 'Strands', icon: LayersIcon },
   { to: '/admin/activities', label: 'Activities', icon: ActivityIcon },
   { to: '/admin/tickets', label: 'Support requests', icon: LifeBuoyIcon },
   { to: '/admin/analytics', label: 'Analytics', icon: BarChart3Icon },
@@ -29,71 +31,102 @@ const nav = [
   { to: '/admin/logs', label: 'Activity log', icon: FileClockIcon }
 ];
 
+/**
+ * Administration shell. Rendered once per page, with exactly one mobile menu
+ * button, one drawer panel and one overlay — the same pattern as AppShell.
+ */
 export function AdminShell() {
   const { pathname } = useLocation();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
     setOpen(false);
   }, [pathname]);
 
-  const sidebar = (
+  useEffect(() => {
+    if (!open) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const close = () => setOpen(false);
+
+  // `showBrand` is false inside the mobile drawer, where the header already
+  // shows the logo directly above the panel.
+  const sidebar = (showBrand: boolean) => (
     <div className="flex h-full flex-col">
-      <Link to="/admin" className="px-2" aria-label="STRANDPATH administration">
-        <Logo size={26} inverted />
-      </Link>
-      <p className="mt-3 px-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-panel-muted">Administration</p>
-      <div className="mt-3 px-2">
+      {showBrand && (
+        <Link to="/admin" className="px-1" aria-label="STRANDPATH administration" onClick={close}>
+          <Logo size={26} inverted />
+        </Link>
+      )}
+      <p
+        className={`px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-panel-muted ${
+          showBrand ? 'mt-4' : ''
+        }`}
+      >
+        Administration
+      </p>
+      <div className="mt-3 px-0.5">
         <ThemeSwitcher onDark />
       </div>
-      <nav aria-label="Administration" className="mt-4 flex-1 space-y-0.5">
-        {nav
-          .map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                [
-                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-all duration-150',
-                  isActive
-                    ? 'bg-white/10 font-semibold text-panel-ink shadow-[inset_0_1px_0_rgba(255,255,255,.12)]'
-                    : 'text-panel-muted hover:bg-white/5 hover:text-panel-ink'
-                ].join(' ')
-              }
-            >
-              <Icon className="h-[17px] w-[17px]" aria-hidden />
-              {label}
-            </NavLink>
-          ))}
+
+      <nav aria-label="Administration" className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
+        {nav.map(({ to, label, icon: Icon, end }) => (
+          <NavLink key={to} to={to} end={end} onClick={close} className="sp-nav-item">
+            <Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
+            {label}
+          </NavLink>
+        ))}
       </nav>
+
       <div className="mt-3 border-t border-white/10 pt-3">
-        <Link
-          to="/app"
-          className="flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-panel-muted hover:bg-white/5 hover:text-panel-ink"
-        >
+        <Link to="/app" onClick={close} className="sp-nav-item">
+          <ArrowLeftIcon className="h-[17px] w-[17px] shrink-0" aria-hidden />
           Student view
         </Link>
         <button
           type="button"
           onClick={async () => {
+            close();
             await logout();
             navigate('/login');
           }}
-          className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13px] text-panel-muted hover:bg-white/5 hover:text-panel-ink"
+          className="sp-nav-item w-full text-left"
         >
-          <LogOutIcon className="h-[17px] w-[17px]" aria-hidden />
+          <LogOutIcon className="h-[17px] w-[17px] shrink-0" aria-hidden />
           Sign out
         </button>
       </div>
-      <div className="mt-3 rounded-md bg-white/10 px-3 py-3">
-        <p className="truncate text-[13px] font-medium text-panel-ink">{user?.name}</p>
-        <p className="mt-0.5 truncate text-[11px] text-panel-muted">
-          Administrator
-        </p>
+
+      <div className="mt-3 flex items-center gap-3 rounded-lg bg-white/10 px-3 py-3">
+        <span
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-[12px] font-semibold text-panel-ink"
+          aria-hidden
+        >
+          {user?.name?.slice(0, 2).toUpperCase() ?? 'AD'}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-medium text-panel-ink">{user?.name}</p>
+          <p className="mt-0.5 truncate text-[11px] text-panel-muted">Administrator</p>
+        </div>
       </div>
     </div>
   );
@@ -101,36 +134,62 @@ export function AdminShell() {
   return (
     <div className="flex min-h-screen w-full bg-canvas">
       <aside className="sp-panel sticky top-0 hidden h-screen w-[258px] shrink-0 rounded-none border-y-0 border-l-0 px-4 py-5 lg:block">
-        {sidebar}
+        {sidebar(true)}
       </aside>
 
+      {/* One overlay, one panel. The header sits above both so its single
+          button can always close the drawer again. */}
       {open && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-ink/50" onClick={() => setOpen(false)} />
-          <div className="sp-panel absolute left-0 top-0 h-full w-[280px] rounded-none p-4">{sidebar}</div>
+        <div
+          id="admin-mobile-nav"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Administration navigation"
+          className="fixed inset-0 z-40 lg:hidden"
+        >
+          <button
+            type="button"
+            aria-label="Close navigation"
+            tabIndex={-1}
+            onClick={close}
+            className="absolute inset-0 h-full w-full cursor-default bg-ink/60 backdrop-blur-sm"
+          />
+          <div
+            ref={panelRef}
+            tabIndex={-1}
+            className="sp-panel absolute bottom-0 left-0 top-14 w-[280px] max-w-[85vw] overflow-y-auto rounded-none rounded-tr-lg p-4 outline-none"
+          >
+            {sidebar(false)}
+          </div>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sp-panel sticky top-0 z-30 flex h-14 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-4 lg:hidden">
+        <header className="sp-panel sticky top-0 z-50 flex h-14 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-3 sm:px-4 lg:hidden">
           <button
+            ref={triggerRef}
             type="button"
-            onClick={() => setOpen(true)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/15 bg-white/10 text-panel-ink"
-            aria-label="Open navigation"
-          >
-            <MenuIcon className="h-4 w-4" aria-hidden />
-          </button>
-          <Logo size={24} inverted />
-          <button
-            type="button"
-            onClick={() => setOpen(!open)}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/15 bg-white/10 text-panel-muted"
-            aria-label="Toggle navigation"
+            onClick={() => setOpen((current) => !current)}
+            aria-expanded={open}
+            aria-controls="admin-mobile-nav"
+            aria-label={open ? 'Close navigation' : 'Open navigation'}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-white/15 bg-white/10 text-panel-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           >
             {open ? <XIcon className="h-4 w-4" aria-hidden /> : <MenuIcon className="h-4 w-4" aria-hidden />}
           </button>
+          <Link to="/admin" aria-label="STRANDPATH administration" onClick={close} className="min-w-0">
+            <Logo size={24} inverted />
+          </Link>
+          <Link
+            to="/admin/settings"
+            onClick={close}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
+            aria-label="Administrator settings"
+          >
+            {user?.name?.slice(0, 2).toUpperCase() ?? 'AD'}
+          </Link>
         </header>
+
         <main className="min-w-0 flex-1">
           <div className="sp-page">
             <Outlet />
