@@ -13,7 +13,7 @@ Google authentication is **not available in the static GitHub Pages build**. Git
 | Email linking | A verified Google email can be linked to an existing verified email account. |
 | Expired accounts | Grade 9 accounts past their expiration date are refused. |
 | Suspended accounts | Refused with an explanatory message. |
-| Administrator access | Never granted by Google. Administrators are provisioned separately with `npm run seed`. |
+| Administrator access | Never granted by Google. Administrators are provisioned separately with `INITIAL_ADMIN_PASSWORD=… npm run seed`; see [Creating the administrator account (server mode)](../README.md#creating-the-administrator-account-server-mode). |
 
 Server routes:
 
@@ -62,6 +62,8 @@ npm run dev       # Vite with VITE_API_MODE=server
 ```
 
 Open the app, choose **Continue with Google**, and confirm the redirect returns to the app. A new account must confirm its grade before the dashboard opens.
+
+Google sign-up only ever creates Students. `npm run seed` on its own creates content but no accounts; an administrator needs `INITIAL_ADMIN_PASSWORD` and then signs in with email and password at `/login`. See [Creating the administrator account (server mode)](../README.md#creating-the-administrator-account-server-mode).
 
 ## 5. Verifying it is real
 

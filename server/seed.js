@@ -2,10 +2,9 @@ import { QUESTIONNAIRE_V1, STRANDS, ACTIVITIES } from '../shared/content.js';
 import { openDb, now, get, run, tx } from './db.js';
 import { hashPassword, passwordProblems } from './auth.js';
 
-/** Accounts requested for first secure initialization. */
+/** Accounts requested for first secure initialization. Passwords come from the environment only. */
 const INITIAL_ADMIN_EMAIL = 'jjardeleza@paterostechnologicalcollege.edu.ph';
 const INITIAL_ADMIN_NAME = 'admin';
-const INITIAL_ADMIN_PASSWORD = 'admin12345';
 const INITIAL_STUDENT_NAME = 'student';
 const INITIAL_STUDENT_EMAIL = 'student@example.com';
 
@@ -220,7 +219,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   }
   for (const warning of result.warnings) console.log(`\nNOTE: ${warning}`);
   if (result.accounts.some((a) => a.created)) {
-    console.log('\nBoth provisioned accounts must change their initial password at first sign-in.');
+    console.log('\nEach provisioned account must change its initial password at first sign-in.');
     console.log('Passwords are read from environment variables and are never printed or stored in plain text.');
   }
   db.close();

@@ -131,13 +131,62 @@ Other commands:
 | `npm run dev:api` | Start the optional Node API |
 | `npm run build` | Create the production build in `dist/` |
 | `npm run preview` | Preview the production build locally |
-| `npm run seed` | Seed the optional SQLite database |
+| `npm run seed` | Seed the optional SQLite database (the administrator account needs `INITIAL_ADMIN_PASSWORD`) |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | API, engine, auth and grade-rule tests |
 | `npm run test:guidance` | Guidance engine checks |
 | `npm run test:development` | Development pathway checks |
 
-No environment variables or secrets are required for the static application. Server mode requires the variables documented in `docs/GOOGLE_AUTH.md`.
+No environment variables or secrets are required for the static application. Server mode requires the Google variables documented in `docs/GOOGLE_AUTH.md` and an administrator password as described below. No password is stored in the repository.
+
+### Creating the administrator account (server mode)
+
+The published static site cannot create administrators: every account it creates is a Student. Administrator accounts exist only in the optional Node API, and the seed script provisions them from environment variables.
+
+1. **Choose the credentials.** Export them in the shell that runs the seed:
+
+   | Variable | Required | Purpose |
+   | --- | --- | --- |
+   | `INITIAL_ADMIN_PASSWORD` (or `ADMIN_PASSWORD`) | Yes | The administrator's first password: at least 8 characters, with a letter and a number. |
+   | `INITIAL_ADMIN_EMAIL` (or `ADMIN_EMAIL`) | No | Defaults to `jjardeleza@paterostechnologicalcollege.edu.ph`. |
+   | `INITIAL_ADMIN_NAME` | No | Defaults to `admin`. |
+
+2. **Seed the database.** Either run the seed command:
+
+   ```bash
+   INITIAL_ADMIN_PASSWORD='choose-a-strong-password' npm run seed
+   ```
+
+   … or start the API with the variable exported; `npm run dev:api` seeds on boot and prints `Provisioned admin account: <email>` the first time.
+
+3. **Start the API and the app in server mode** (two terminals):
+
+   ```bash
+   INITIAL_ADMIN_PASSWORD='choose-a-strong-password' npm run dev:api   # API on :8787
+   VITE_API_MODE=server npm run dev                                    # app on :3000
+   ```
+
+4. **Sign in.** Open `http://localhost:3000/login` and use the administrator email and the password above. The first sign-in forces a password change at `/change-password`; afterwards `http://localhost:3000/admin` opens the administrator dashboard.
+
+Notes:
+
+- Seeding is idempotent but never resets an existing password. If the email already exists it reports `Already exists` and keeps the stored password.
+- To reset a forgotten administrator password, run this from the repository root. It reads the new password from the environment, never writes it to disk, and forces a change at next sign-in:
+
+  ```bash
+  NEW_ADMIN_PASSWORD='new-strong-password' ADMIN_EMAIL='jjardeleza@paterostechnologicalcollege.edu.ph' node --input-type=module -e "
+    import { openDb } from './server/db.js';
+    import { hashPassword } from './server/auth.js';
+    const db = openDb();
+    const email = (process.env.ADMIN_EMAIL || 'jjardeleza@paterostechnologicalcollege.edu.ph').toLowerCase();
+    const result = db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE email = ?').run(hashPassword(process.env.NEW_ADMIN_PASSWORD), email);
+    if (!result.changes) { console.error('No account with that email:', email); process.exit(1); }
+    console.log('Password reset for', email);
+    db.close();
+  "
+  ```
+
+- For a deployed server build, set `INITIAL_ADMIN_PASSWORD` in that host's environment and run `npm run seed` once; keep the value out of the repository.
 
 ## 11. GitHub Pages Deployment
 
