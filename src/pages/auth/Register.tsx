@@ -18,10 +18,11 @@ export function Register() {
     email: '',
     password: '',
     confirmPassword: '',
-    gradeLevel: 'Grade 10',
+    gradeLevel: '',
     school: '',
     consent: false
   });
+  const [gradeConfirmed, setGradeConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [verification, setVerification] = useState<VerificationState | null>(null);
@@ -34,6 +35,14 @@ export function Register() {
     setError(null);
     if (form.password !== form.confirmPassword) {
       setError('The two passwords do not match.');
+      return;
+    }
+    if (!form.gradeLevel) {
+      setError('Choose your current grade before creating an account.');
+      return;
+    }
+    if (!gradeConfirmed) {
+      setError('Confirm that this is your current grade.');
       return;
     }
     setBusy(true);
@@ -111,7 +120,7 @@ export function Register() {
         </div>
 
         <p className="mt-5 border-t border-line pt-4 text-[12px] text-muted">
-          Wrong email address? Ask your guidance office to correct it. You can keep using the account meanwhile.
+          Wrong email address? Ask your school administrator to correct it. You can keep using the account meanwhile.
         </p>
       </AuthFrame>
     );
@@ -180,12 +189,21 @@ export function Register() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Grade level" htmlFor="grade">
-            <Select id="grade" value={form.gradeLevel} onChange={(event) => update('gradeLevel', event.target.value)}>
+          <Field label="Current grade" htmlFor="grade" required hint="STRANDPATH supports Grade 6 to Grade 9.">
+            <Select
+              id="grade"
+              required
+              value={form.gradeLevel}
+              onChange={(event) => {
+                update('gradeLevel', event.target.value);
+                setGradeConfirmed(false);
+              }}
+            >
+              <option value="">Choose your grade</option>
+              <option>Grade 6</option>
+              <option>Grade 7</option>
+              <option>Grade 8</option>
               <option>Grade 9</option>
-              <option>Grade 10</option>
-              <option>Grade 11</option>
-              <option>Grade 12</option>
             </Select>
           </Field>
           <Field label="School" htmlFor="school">
@@ -202,6 +220,20 @@ export function Register() {
         <label className="flex items-start gap-3 rounded-md border border-line bg-surface2/40 p-3.5 text-[12px] leading-relaxed text-muted">
           <input
             type="checkbox"
+            checked={gradeConfirmed}
+            onChange={(event) => setGradeConfirmed(event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-line text-brand focus:ring-brand"
+            required
+          />
+          <span>
+            I confirm this is my current grade. I understand Grade 9 is the final supported grade, and a Grade 9
+            account expires on 30 April of the following year.
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 rounded-md border border-line bg-surface2/40 p-3.5 text-[12px] leading-relaxed text-muted">
+          <input
+            type="checkbox"
             checked={form.consent}
             onChange={(event) => update('consent', event.target.checked)}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-line text-brand focus:ring-brand"
@@ -213,7 +245,7 @@ export function Register() {
             Philippine Data Privacy Act (RA 10173).{' '}
             {isStaticMode()
               ? 'In this browser-only build, no school staff can access these records.'
-              : 'Authorised school guidance staff may review them to support me.'}
+              : 'The authorised school administrator may review them to support me.'}
           </span>
         </label>
 
@@ -224,7 +256,12 @@ export function Register() {
           </Alert>
         )}
 
-        <Button type="submit" full size="lg" disabled={busy || !form.consent || form.password !== form.confirmPassword}>
+        <Button
+          type="submit"
+          full
+          size="lg"
+          disabled={busy || !form.consent || !form.gradeLevel || !gradeConfirmed || form.password !== form.confirmPassword}
+        >
           {busy ? 'Creating account…' : 'Create account'}
           {!busy && <ArrowRightIcon className="h-4 w-4" aria-hidden />}
         </Button>

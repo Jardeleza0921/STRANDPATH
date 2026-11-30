@@ -105,7 +105,7 @@ test('a student can register, sign out and sign back in', async () => {
     email: 'maria@example.com',
     password: 'Student#2026',
     consent: true,
-    gradeLevel: 'Grade 10',
+    gradeLevel: 'Grade 9',
     school: 'Sample National High School'
   });
   assert.equal(reg.status, 201);
@@ -132,7 +132,7 @@ test('profile updates persist', async () => {
   const c = client();
   await c.request('POST', '/api/auth/login', { email: 'maria@example.com', password: 'Student#2026' });
   const update = await c.request('PUT', '/api/profile', {
-    gradeLevel: 'Grade 10',
+    gradeLevel: 'Grade 9',
     school: 'Sample National High School',
     interests: 'Computers, design',
     goals: 'Understand my options'
@@ -180,7 +180,7 @@ test('assessment progress saves, incomplete submission is blocked, full submissi
 test('a student can only read their own assessment', async () => {
   const other = client();
   await other.request('POST', '/api/auth/register', {
-    name: 'Jose Cruz', email: 'jose@example.com', password: 'Student#2026', consent: true
+    name: 'Jose Cruz', email: 'jose@example.com', password: 'Student#2026', gradeLevel: 'Grade 8', consent: true
   });
   const res = await other.request('GET', `/api/assessments/${assessmentId}`);
   assert.equal(res.status, 404);
@@ -342,6 +342,11 @@ test('the active questionnaire cannot be edited, but a new version can be create
   const draftEdit = await admin.request('PATCH', `/api/admin/questions/${draftQuestion.id}`, { prompt: 'Revised wording for pilot testing' });
   assert.equal(draftEdit.status, 200);
 
+  const blocked = await admin.request('POST', `/api/admin/questionnaires/${clone.body.id}/activate`);
+  assert.equal(blocked.status, 409);
+  const validation = await admin.request('POST', `/api/admin/questionnaires/${clone.body.id}/validate`);
+  assert.equal(validation.status, 200);
+  assert.equal(validation.body.status, 'validated');
   const activate = await admin.request('POST', `/api/admin/questionnaires/${clone.body.id}/activate`);
   assert.equal(activate.status, 200);
   const activeQuestionnaire = await client().request('GET', '/api/questionnaire/active');
@@ -358,4 +363,35 @@ test('cross-origin mutations are refused', async () => {
     body: JSON.stringify({ email: 'maria@example.com', password: 'Student#2026' })
   });
   assert.equal(response.status, 403);
+});
+
+test('only Grade 6 to Grade 9 can register, and Grade 9 expires on 30 April next year', async () => {
+  const c = client();
+  const unsupported = await c.request('POST', '/api/auth/register', {
+    name: 'Too Senior', email: `grade10-${Date.now()}@example.com`, password: 'Scope#2026aa',
+    confirmPassword: 'Scope#2026aa', gradeLevel: 'Grade 10', consent: true
+  });
+  assert.equal(unsupported.status, 400);
+  assert.match(unsupported.body.message, /Grade 6, 7, 8 or 9/);
+
+  const email = `grade9-${Date.now()}@example.com`;
+  const reg = await c.request('POST', '/api/auth/register', {
+    name: 'Grade Nine', email, password: 'Nine#2026aa', confirmPassword: 'Nine#2026aa',
+    gradeLevel: 'Grade 9', consent: true
+  });
+  assert.equal(reg.status, 201);
+  const year = new Date().getUTCFullYear();
+  assert.equal(reg.body.profile.gradeLevel, 'Grade 9');
+  assert.equal(reg.body.profile.accountExpiresAt, `${year + 1}-04-30T23:59:59.999Z`);
+
+  const backwards = await c.request('PUT', '/api/profile', { gradeLevel: 'Grade 8' });
+  assert.equal(backwards.status, 400);
+
+  db.prepare('UPDATE profiles SET account_expires_at = ? WHERE user_id = ?').run('2000-01-01T00:00:00.000Z', reg.body.user.id);
+  const afterExpiry = await c.request('GET', '/api/dashboard');
+  assert.equal(afterExpiry.status, 401);
+
+  const login = await client().request('POST', '/api/auth/login', { email, password: 'Nine#2026aa' });
+  assert.equal(login.status, 403);
+  assert.match(login.body.message, /expired/i);
 });

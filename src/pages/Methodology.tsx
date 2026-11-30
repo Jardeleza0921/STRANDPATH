@@ -339,7 +339,7 @@ where Σ strandWeight(strand, ·) = 1.0`}</Block>
             </p>
             <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[13.5px] leading-relaxed text-muted">
               <li>Expert review by guidance counsellors and subject specialists for content relevance and coverage.</li>
-              <li>Readability and clarity testing with Grade 10–12 students, including multilingual consideration.</li>
+              <li>Readability and clarity testing with Grade 6–9 students, including multilingual consideration.</li>
               <li>A pilot administration with a defined sample, followed by item analysis and refinement.</li>
               <li>Reliability analysis (for example internal consistency) and, where defensible, construct evidence.</li>
               <li>Documented revision, re-validation, and version notes before replacing the active questionnaire.</li>

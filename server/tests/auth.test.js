@@ -138,6 +138,7 @@ test('registration sends a real verification message and the token confirms the 
     email,
     password: 'Verify#2026',
     confirmPassword: 'Verify#2026',
+    gradeLevel: 'Grade 7',
     consent: true
   });
   assert.equal(reg.status, 201);
@@ -271,6 +272,7 @@ test('reset links work, expire, and clear the forced password change flag', asyn
     email: `expiry-${Date.now()}@example.com`,
     password: 'Expiry#2026',
     confirmPassword: 'Expiry#2026',
+    gradeLevel: 'Grade 6',
     consent: true
   });
   const expiredToken = tokenFrom(latestMail(), '/verify-email');
@@ -341,6 +343,7 @@ test('verification codes stop working after too many failed attempts', async () 
     email: `attempt-${Date.now()}@example.com`,
     password: 'Attempt#2026',
     confirmPassword: 'Attempt#2026',
+    gradeLevel: 'Grade 6',
     consent: true
   });
   const email = latestMail().to;

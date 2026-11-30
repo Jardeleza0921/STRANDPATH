@@ -33,6 +33,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Check the API, engine and grade rules
+        run: npm test
+
       - name: Check the guidance engine
         run: npm run test:guidance
 

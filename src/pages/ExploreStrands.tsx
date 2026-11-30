@@ -28,7 +28,7 @@ export function ExploreStrands() {
         <div className="mx-auto max-w-content px-6 py-20">
           <p className="text-[13px] font-medium text-brand">Explore strands</p>
           <h1 className="mt-3 max-w-2xl text-[44px] font-semibold leading-[1.1] tracking-[-0.03em] text-ink">
-            The Senior High School strands, in plain language.
+            The Senior High School strands, explained for Grade 6 to Grade 9 students.
           </h1>
           <p className="mt-5 max-w-2xl text-[17px] leading-relaxed text-muted">
             Each strand below lists the interests it connects to, the skills it uses, and the pathways it can open.

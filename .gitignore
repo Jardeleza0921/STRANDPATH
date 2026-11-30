@@ -38,3 +38,5 @@ artifacts/
 *.njsproj
 *.sln
 *.sw?
+
+/freebuff-sites-build/

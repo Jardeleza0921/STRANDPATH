@@ -12,10 +12,11 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','guidance','admin')),
+  role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','admin')),
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended')),
   email_verified_at TEXT,
   must_change_password INTEGER NOT NULL DEFAULT 0,
+  expired_at TEXT,
   google_sub TEXT,
   created_at TEXT NOT NULL,
   last_login_at TEXT
@@ -33,6 +34,10 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS profiles (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   grade_level TEXT,
+  grade_confirmed_at TEXT,
+  grade_enrolled_year INTEGER,
+  grade9_enrolled_year INTEGER,
+  account_expires_at TEXT,
   school TEXT,
   city TEXT,
   interests TEXT,
@@ -51,6 +56,9 @@ CREATE TABLE IF NOT EXISTS questionnaires (
   version TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('draft','active','archived')),
+  validation_status TEXT NOT NULL DEFAULT 'published',
+  validated_at TEXT,
+  change_notes TEXT,
   notes TEXT,
   created_at TEXT NOT NULL,
   activated_at TEXT
@@ -262,7 +270,15 @@ export function migrate(db) {
     ['users', 'email_verified_at', 'TEXT'],
     ['users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
     ['users', 'google_sub', 'TEXT'],
-    ['profiles', 'theme', "TEXT NOT NULL DEFAULT 'green'"]
+    ['users', 'expired_at', 'TEXT'],
+    ['profiles', 'theme', "TEXT NOT NULL DEFAULT 'green'"],
+    ['profiles', 'grade_confirmed_at', 'TEXT'],
+    ['profiles', 'grade_enrolled_year', 'INTEGER'],
+    ['profiles', 'grade9_enrolled_year', 'INTEGER'],
+    ['profiles', 'account_expires_at', 'TEXT'],
+    ['questionnaires', 'validation_status', "TEXT NOT NULL DEFAULT 'published'"],
+    ['questionnaires', 'validated_at', 'TEXT'],
+    ['questionnaires', 'change_notes', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -270,6 +286,9 @@ export function migrate(db) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
   }
+  // Earlier versions supported Grade 10-12. Those grades are out of scope now,
+  // so the stored value is cleared and the student confirms Grade 6-9 again.
+  db.exec("UPDATE profiles SET grade_level = NULL WHERE grade_level IN ('Grade 10','Grade 11','Grade 12')");
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub) WHERE google_sub IS NOT NULL');
   db.prepare(
     `INSERT INTO meta (key, value) VALUES ('schema_version', ?)

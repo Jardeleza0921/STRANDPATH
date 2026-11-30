@@ -49,7 +49,9 @@ GitHub Pages serves hashed files from `dist/assets/` with long cache lifetimes a
 - Clearing site data deletes everything stored there.
 - The app exposes export (Profile) and account deletion (Settings).
 - Support requests are private local notes in the static build; they are not delivered to the school.
-- Administrator, staff, email-verification and Google-sign-in features are not part of the published static application.
+- Administrator accounts, email verification, password reset by email and Google sign-in are not part of the published static application. The administrator dashboard requires the optional Node API (`VITE_API_MODE=server`).
+- The static build supports **Grade 6 to Grade 9 only**. Grade 9 accounts expire on 30 April of the following year, checked whenever the app runs. Static hosting has **no background scheduler**, so an account is not processed while the site is never opened; guaranteed expiry and removal require the Node backend or another scheduled service.
+- Statistics in the static build describe only the current browser. They are never presented as school-wide.
 
 ## Troubleshooting
 
@@ -57,7 +59,8 @@ GitHub Pages serves hashed files from `dist/assets/` with long cache lifetimes a
 | --- | --- | --- |
 | Blank page, assets 404 | Wrong base path | Rebuild with `VITE_BASE_PATH=/<repository>/` |
 | 404 on refresh of `/app/...` | A non-hash routing build was deployed | Use the default build (hash routing) |
-| "Strand Assistance could not open" | Local storage unavailable (private mode, disabled storage) | Use a normal window; records cannot persist in private mode |
+| "AI Strand Assistance could not open" | Local storage unavailable (private mode, disabled storage) | Use a normal window; records cannot persist in private mode |
+| Google button missing | Static build cannot perform Google OAuth | Run the Node API and build with `VITE_API_MODE=server`; see `docs/GOOGLE_AUTH.md` |
 | Account disappears | Different browser/device or site data cleared | Expected in a static build; export records beforehand |
 | Pages deployment skipped | Pages source not set to GitHub Actions, or environment approval pending | Set the source and approve the environment |
 

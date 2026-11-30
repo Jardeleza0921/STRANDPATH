@@ -67,7 +67,7 @@ const context: GuidanceContext = {
   pre: summary,
   post: null,
   selectedStrand: null,
-  profile: { gradeLevel: 'Grade 10', school: 'Sample National High School' },
+  profile: { gradeLevel: 'Grade 9', school: 'Sample National High School' },
   programme: null,
   development: {
     strandCode: 'ICT',

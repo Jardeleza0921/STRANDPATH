@@ -1,0 +1,15 @@
+export declare const GRADES: string[];
+export declare const MIN_GRADE: number;
+export declare const MAX_GRADE: number;
+export declare const GRADE_SCOPE_LABEL: string;
+export declare const FINAL_GRADE: string;
+export declare function gradeNumber(value: unknown): number | null;
+export declare function isValidGrade(value: unknown): boolean;
+export declare function normalizeGrade(value: unknown): string | null;
+export declare function nextGrade(value: unknown): string | null;
+export declare function canChangeGrade(from: unknown, to: unknown): boolean;
+export declare function grade9Expiration(enrollmentYear: number | string): string | null;
+export declare function accountExpiration(gradeLevel: unknown, enrollmentYear: number | string): string | null;
+export declare function isExpired(expiresAt: string | null | undefined, at?: Date): boolean;
+export declare function enrollmentYear(at?: Date): number;
+export declare function formatExpiration(expiresAt: string | null | undefined): string | null;

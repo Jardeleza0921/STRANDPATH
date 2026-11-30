@@ -53,7 +53,7 @@ export function Cover() {
           StrandPath
         </h1>
         <p className="mt-4 max-w-2xl text-[20px] leading-relaxed text-muted">
-          A student guidance platform that helps Senior High School students explore suitable strands and possible
+          A student guidance platform that helps Grade 6 to Grade 9 students explore suitable strands and possible
           college and career directions — based on their interests, skills, strengths, and preferences.
         </p>
         <p className="mt-6 max-w-2xl border-l-2 border-brand pl-5 text-[17px] leading-relaxed text-ink">

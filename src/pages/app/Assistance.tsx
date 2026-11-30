@@ -279,14 +279,14 @@ export function Assistance() {
     return (
       <div className="px-4 py-10 sm:px-8">
         <EmptyState
-          title="Strand Assistance could not open"
+          title="AI Strand Assistance could not open"
           description={error}
           action={<Button onClick={() => void load()}>Try again</Button>}
         />
       </div>
     );
   }
-  if (!context || !turns) return <LoadingBlock label="Opening Strand Assistance…" />;
+  if (!context || !turns) return <LoadingBlock label="Opening AI Strand Assistance…" />;
 
   const grounded = Boolean(context.latest);
   const suggestions = latestAnswer?.suggestions?.length ? latestAnswer.suggestions : TOPICS.slice(0, 4).map((topic) => topic.prompt);
@@ -294,9 +294,9 @@ export function Assistance() {
   return (
     <div className="mx-auto flex min-h-[calc(100vh-0px)] max-w-[920px] flex-col px-4 py-8 sm:px-6 lg:px-8">
       <PageHeader
-        eyebrow="Strand Assistance"
+        eyebrow="AI Strand Assistance"
         title="Ask about your strand, course or career"
-        description="Ask questions, explore academic pathways, and get guidance based on your interests, selected strand, stage and progress. Answers use a fixed local knowledge base and your own records — no AI service, no API key, and no data leaves this browser."
+        description="Your final personalised guide after the assessment. AI Strand Assistance explains your results, strengths, interests and recommended strands using your own records and a fixed, reviewed knowledge base — it never invents scores, and no data leaves this browser."
         actions={
           (turns.length > 0 ? (
             <Button variant="secondary" size="sm" onClick={clear}>
@@ -454,7 +454,7 @@ export function Assistance() {
         className="mt-3 flex items-end gap-2"
       >
         <label htmlFor="assistance-input" className="sr-only">
-          Ask Strand Assistance
+          Ask AI Strand Assistance
         </label>
         <textarea
           id="assistance-input"

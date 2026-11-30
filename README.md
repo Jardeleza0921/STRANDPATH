@@ -1,115 +1,118 @@
 # STRANDPATH
 
-**A strand guidance and student development platform for Senior High School.**
+**An educational exploration, self-discovery and strand-guidance platform for Grade 6 to Grade 9 students.**
 
 Live site: **https://jardeleza0921.github.io/STRANDPATH/**
 
-STRANDPATH helps students understand their interests and strengths, compare Senior High School strands, choose a direction, and build the skills that direction needs. It is a guidance tool: it explains possibilities and next steps, and it never decides a student's future for them.
+STRANDPATH helps students understand their interests, talents, strengths, skills and learning preferences, explore possible Senior High School strands, college programmes and careers, and gradually prepare for future educational decisions. It is a guidance tool: it explains possibilities and next steps, and it never decides a student's future for them.
 
 ---
 
 ## 1. Project Overview
 
-Choosing a strand is often rushed. Students pick what friends chose, what sounds safe, or what someone else recommended, without a clear picture of their own interests and strengths.
+Students in Grades 6 to 9 are often asked to think about a Senior High School strand before they have had a structured chance to explore what they enjoy and what they are good at. STRANDPATH slows that decision down.
 
-STRANDPATH slows that decision down. A short assessment produces strand matches with visible reasoning. Students can explore every strand, compare them, and choose the one they actually want. Once a strand is chosen, STRANDPATH builds a practice programme and tracks development toward that strand's readiness criteria.
+A pre-assessment produces **strand alignment indicators** with visible reasoning. AI Strand Assistance explains those results in the student's own context. Students can explore every strand, compare pathways, choose any strand (including one that needs preparation), follow a personalised development programme, and reassess as their interests grow.
 
-The published application is a static website. It runs entirely in the browser, stores records in that browser, and is deployed with GitHub Pages. It does not require an account server, a database server, or an API key.
+The published application is a static website. It runs entirely in the browser, stores records in that browser, and is deployed with GitHub Pages. It does not require a server, database or API key. An optional Node/SQLite backend exists for shared accounts, real email, Google sign-in and administrator oversight.
 
-## 2. Purpose and Objectives
+## 2. Scope and Objectives
 
-- Help students describe their interests, strengths, and working preferences in their own words.
+- Support **Grade 6, Grade 7, Grade 8 and Grade 9 only**. Grade 10–12 are not supported student grades.
+- Help students describe interests, strengths, skills and learning preferences in their own words.
 - Show which strands connect to those answers, and explain why.
 - Let students choose any strand, including one that needs preparation.
-- Turn a strand choice into a practical development plan.
-- Track readiness with defined criteria instead of arbitrary percentages.
-- Encourage reflection and conversation with a teacher, counsellor, or parent.
+- Turn a strand choice into a practical development plan with activities and progress tracking.
+- Present every recommendation as exploratory, not as a prediction or a requirement.
+- Encourage reflection and conversation with a teacher, parent or guardian.
 
 ## 3. Target Users
 
-- **Senior High School students** exploring or confirming a strand.
-- **Guidance counsellors and teachers** who need a shared vocabulary for strand conversations.
+- **Grade 6–9 students** exploring interests, strengths and possible pathways.
 - **Parents and guardians** who want to understand what a strand involves.
 
-## 4. Key Features
+There are exactly **two roles**:
 
-- **Interest and strength assessment** with a results page that shows the dimensions behind each match.
-- **Seven strand profiles**, each with subjects, skills, college fields, career areas, and things to consider.
-- **Strand comparison** side by side, and a career explorer.
-- **A respectful decision flow.** The top match is a recommendation, not a requirement. A student can choose any strand; if the match is low, the app shows what to develop rather than rejecting the choice.
-- **Five-stage development pathways** for every strand.
-- **Readiness tracking** using evidence from assessment answers, completed activities, and knowledge checks.
-- **A practice programme** generated from the student's biggest gaps, with reflections and optional knowledge checks.
-- **Post-assessment comparison** showing what changed, what is still developing, and what to do next.
-- **Strand Assistance.** A local, rule-based helper that answers questions about strands, results, readiness, and next steps. It adapts to struggle, mastery, discouragement, and a change of strand. It is not an AI chatbot and never changes scores.
-- **Progress and history** with dates, completion status, and assessment records.
-- **Four colour themes** (Green, Blue, Red, Violet), each with a balanced light and dark mode.
-- **Mobile navigation** with one menu button and a full-screen drawer.
+| Role | Capabilities |
+| --- | --- |
+| **Student** | Register, confirm grade, manage profile, complete assessments, view results, use AI Strand Assistance, explore strands and careers, follow a development programme, track progress, reassess, raise support requests. |
+| **Administrator** | Monitor aggregate system usage and statistics, manage and validate questionnaires, review assessment factors and scoring, publish validated questionnaire versions, review logs. Provisioned separately and securely. |
+
+The Guidance Staff role has been removed entirely. Administrator accounts are never created by Google sign-up or student registration.
+
+## 4. Grade Lifecycle
+
+- Supported grades: **Grade 6 → Grade 7 → Grade 8 → Grade 9**.
+- A student confirms their current grade during registration, before entering the dashboard.
+- Grades only move **forward one level at a time**. A student cannot reset their lifecycle by re-entering an earlier grade.
+- **Grade 9 is the final eligible grade.** Once Grade 9 enrolment is recorded, the account expiration date is calculated as **30 April of the calendar year following the Grade 9 enrolment year** (for example, Grade 9 in 2026 expires on 30 April 2027).
+- Expiration is enforced by the authentication layer, not by hiding pages. Expired accounts cannot sign in or continue assessment and guidance functions.
+- In the static build, expiration is enforced whenever the app reads the local account. There is **no background scheduler** in static hosting, so a browser that is never opened is not processed. The optional Node backend enforces expiry on every authenticated request and on sign-in.
+
+`shared/grades.js` is the single implementation of these rules, used by the browser build, the Node API and the tests.
+
+## 5. Key Features
+
+- **Age-appropriate pre-assessment** using the active, published questionnaire version.
+- **Seven strand profiles** (STEM, ABM, HUMSS, GAS, ICT, Arts & Design, Sports) with subjects, skills, activities, college fields, career areas and considerations.
+- **AI Strand Assistance.** The final personalised guide after assessment. It explains results, strengths and recommended strands from the student's own records and a fixed, reviewed knowledge base. It does not invent scores, change results, or force a strand.
+- **Strand and career exploration** with comparison.
+- **Personalised development programme** generated from the student's biggest gaps, with reflections and optional knowledge checks.
+- **Post-assessment comparison** showing what changed.
+- **Progress and history** with dates, completion status and assessment records.
+- **Four colour themes**, each with light and dark modes.
 - **Accessible, responsive layout** with keyboard-friendly controls and visible focus states.
 
-## 5. How the System Works
+## 6. How the System Works
 
 ```
-ASSESS → DISCOVER → CHOOSE → DEVELOP → PRACTICE → REASSESS → PROGRESS
+REGISTER → CONFIRM GRADE (6–9) → PRE-ASSESSMENT → RESULTS → AI STRAND ASSISTANCE
+        → STRAND & CAREER EXPLORATION → DEVELOPMENT PROGRAMME → PROGRESS → REASSESS
 ```
 
-1. **Assess.** The student answers questions about interests, strengths, work style, and preferences.
-2. **Discover.** Results show strand matches, the dimensions behind them, and suggested next steps.
-3. **Choose.** The student reviews the recommendation and chooses a strand, or explores other options first.
-4. **Develop.** The app shows the chosen strand's development pathway, current stage, and readiness evidence.
-5. **Practice.** A programme of activities targets the student's biggest gaps. Activities include instructions, a reflection, and sometimes a short knowledge check.
-6. **Reassess.** A follow-up assessment records how answers changed. It is optional and does not claim that an activity caused the change.
-7. **Progress.** The dashboard and journey page show readiness, completed work, still-developing skills, and the next action.
+**Readiness** is computed from defined checkpoints. Completed activities without a knowledge check count as participation, not mastery. 100% means the STRANDPATH criteria are met; it is not an admission guarantee, a grade, or proof of competence.
 
-**Readiness** is computed from defined checkpoints. Completed activities without a knowledge check count as participation, not mastery. The score reaches 100% only when every stage checkpoint is met and a follow-up assessment is submitted. 100% means the STRANDPATH criteria are met; it is not an admission guarantee, a grade, or proof of competence.
+## 7. Assessment and Questionnaire Management
 
-## 6. Available SHS Strands and Pathways
+- The assessment engine in `shared/engine.js` is shared by the browser build and the Node API so both produce identical results.
+- Results are described as **strand alignment indicators**, never probabilities, guarantees or predictions.
+- Administrators can create a draft version, add/edit/remove questions, review factor scores and weights, **validate** the version, then **publish** it. Only validated versions can be published.
+- Validation checks empty questions, duplicate codes, missing answer choices, missing or unknown factor scores, invalid weights and choice limits, missing sections, and out-of-scope references (Grade 10–12).
+- Published versions are immutable and archived versions are read-only, so historical assessments keep the questionnaire version they were taken with. Drafts, validation status, publication status and version history are retained.
+- Validation is a structural and content review. It is **not** scientific or psychometric validation, and the system never claims otherwise.
 
-| Strand | Focus | Example pathways |
-| --- | --- | --- |
-| **STEM** | Science, technology, engineering, and mathematics | Engineering, Health Sciences, Computer Science, Research |
-| **ABM** | Accountancy, business, and management | Accountancy, Business Administration, Entrepreneurship, Finance |
-| **HUMSS** | Humanities and social sciences | Education, Communication, Psychology, Law, Public Service |
-| **GAS** | General academic strand | Education, Communication, Social Science, Business |
-| **TVL – ICT** | Information and communications technology | Software Development, IT Support, Data and Analytics, Cybersecurity |
-| **Arts & Design** | Creative and performing arts | Visual Arts, Media Production, Design, Performing Arts |
-| **Sports** | Physical education and sports science | Sports Science, Coaching, Physical Education, Sports Management |
-
-Each strand has a five-stage pathway: **Foundation → Developing → Building Competence → Advanced Practice → Target Readiness**. Stages contain strand-specific practice modules and measurable checkpoints.
-
-## 7. Technology Used
+## 8. Technology Used
 
 - **React 18** with **TypeScript**
 - **Vite 5** for development and production builds
-- **React Router 6** (hash routing)
+- **React Router 6** (hash routing on GitHub Pages, browser routing in server mode)
 - **Tailwind CSS 3** with custom theme tokens
 - **lucide-react** icons
-- **Node.js test scripts** for the guidance and development models
+- **Node.js test runner** for the API, assessment engine, grade rules, guidance and development models
 - **GitHub Actions** and **GitHub Pages** for deployment
 
-The application has no runtime server dependency, no external database, and no third-party API calls. Fonts are loaded from Google Fonts.
-
-## 8. System Architecture
+## 9. System Architecture
 
 ```
 Browser
 ├── React pages and components        presentation, themes, navigation
 ├── shared/content.js                 strands, dimensions, activity library
 ├── shared/engine.js                  assessment scoring and strand matching
+├── shared/grades.js                  Grade 6-9 scope and Grade 9 expiration
 ├── src/development/                  pathways, readiness, next action
-├── src/guidance/                     rule-based Strand Assistance
+├── src/guidance/                     rule-based AI Strand Assistance
 └── src/lib/local/                    request handlers + localStorage store
+Optional Node API (server/)
+├── routes/auth.js                    email/password, Google OAuth, sessions
+├── routes/admin.js                   questionnaires, validation, statistics
+└── SQLite database                   users, profiles, assessments, versions
 ```
 
 - **Routing.** `HashRouter` keeps deep links working on GitHub Pages, where the server cannot rewrite paths. `dist/404.html` covers direct path requests.
-- **Storage.** Accounts, assessments, plans, reflections, and support requests are stored in the browser's `localStorage`. Passwords are hashed with PBKDF2 before storage. Data stays on that device and is not synced.
-- **Scoring.** The assessment engine in `shared/engine.js` is shared by the browser build and the optional Node API so both produce the same results.
-- **Development model.** `src/development/` maps assessment evidence and completed activities to stage progress, readiness criteria, and a next action.
-- **Guidance.** `src/guidance/` matches a student's question to a topic and builds answers from the same local data. It does not call a language model.
+- **Storage.** Static mode stores accounts, assessments, plans, reflections and support requests in `localStorage`. Passwords are hashed with PBKDF2 before storage. Data stays on that device and is not synced.
+- **Server mode.** Set `VITE_API_MODE=server` to use the optional Node API with shared accounts, email delivery, Google sign-in and the administrator dashboard. See `docs/GOOGLE_AUTH.md`.
 
-The repository also contains an optional Node/SQLite server (`server/`) used for local experiments with shared accounts and an administrator area. **The GitHub Pages site does not use it, and it is not required to run or deploy the application.**
-
-## 9. Installation and Local Development
+## 10. Installation and Local Development
 
 Requirements: **Node.js 22.13 or newer** and npm.
 
@@ -120,51 +123,42 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite (by default `http://localhost:3000`).
-
 Other commands:
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the development server |
+| `npm run dev` | Start the static development server |
+| `npm run dev:api` | Start the optional Node API |
 | `npm run build` | Create the production build in `dist/` |
 | `npm run preview` | Preview the production build locally |
+| `npm run seed` | Seed the optional SQLite database |
 | `npm run typecheck` | TypeScript check |
+| `npm test` | API, engine, auth and grade-rule tests |
 | `npm run test:guidance` | Guidance engine checks |
 | `npm run test:development` | Development pathway checks |
 
-No environment variables or secrets are required for the static application.
+No environment variables or secrets are required for the static application. Server mode requires the variables documented in `docs/GOOGLE_AUTH.md`.
 
-## 10. GitHub Pages Deployment
+## 11. GitHub Pages Deployment
 
-Deployment is automatic. A push to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which:
+Deployment is automatic. A push to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which installs dependencies, type-checks, runs the model tests, builds with the repository base path, copies `index.html` to `404.html`, and deploys to GitHub Pages.
 
-1. installs dependencies with `npm ci`;
-2. runs the type check and both model test suites;
-3. builds with the repository base path (`VITE_BASE_PATH=/<repository>/`);
-4. copies `index.html` to `404.html` and adds `.nojekyll`;
-5. uploads the build and deploys it to GitHub Pages.
+**Repository setup:** under **Settings → Pages**, set **Source** to **GitHub Actions**.
 
-The workflow uses the official GitHub Pages actions and a short-lived OIDC token. It needs no deployment keys, paid hosting, or external service.
+For a user site or custom domain at the root, build with `VITE_BASE_PATH=/`. See [`docs/STATIC_DEPLOYMENT.md`](docs/STATIC_DEPLOYMENT.md).
 
-**Repository setup:** under **Settings → Pages**, set **Source** to **GitHub Actions**. The site is then available at `https://<user>.github.io/<repository>/`.
+## 12. Project Limitations (stated honestly)
 
-For a user site or a custom domain at the domain root, build with `VITE_BASE_PATH=/`. Details and troubleshooting are in [`docs/STATIC_DEPLOYMENT.md`](docs/STATIC_DEPLOYMENT.md).
+- **Static hosting cannot provide** server-side authentication, a shared database, background scheduled jobs, guaranteed automatic account deletion, real email delivery, or globally synced statistics. The GitHub Pages build does not pretend otherwise.
+- **Data is per browser.** In static mode, clearing site data, using private mode, or switching device removes the records, and there is no server copy.
+- **Account expiration in static mode** is checked by the application when it runs. There is no scheduler that expires an account while the site is closed. Guaranteed expiration and removal require the Node backend or another scheduled service.
+- **Google sign-in** requires the Node backend and Google OAuth configuration. It is not simulated on GitHub Pages. See `docs/GOOGLE_AUTH.md`.
+- **Not a validated psychometric instrument.** The questionnaire is a transparent, reviewed draft, not a statistically validated test.
+- **AI Strand Assistance is rule-based.** It uses a fixed knowledge base and the student's own records. It is not a generative model and cannot answer arbitrary questions.
+- **Readiness and alignment are not guarantees.** They do not promise admission, a grade or success.
 
-## 11. Project Limitations
-
-- **Data is per browser.** Accounts and records live in `localStorage` on one device. Clearing site data, using private mode, or switching browser removes them, and there is no server copy to restore.
-- **No central accounts or staff dashboard in the published app.** Multi-device accounts, email verification, password reset by email, and administrator oversight are not part of the static build.
-- **Not a validated psychometric instrument.** The questionnaire and readiness criteria are a transparent technical draft, not a scientifically validated test.
-- **Guidance is rule-based.** Strand Assistance uses a fixed knowledge base and local context. It is not generative AI and cannot answer arbitrary questions.
-- **Activity completion is self-reported.** Knowledge checks are short self-administered quizzes.
-- **Readiness is not a guarantee.** A high score does not promise admission, a grade, or success in a strand or career.
-- **No offline support.** The app needs the site to load; there is no service worker or offline cache.
-
-## 12. Author and Ownership
+## 13. Author and Ownership
 
 Designed and maintained by **Jardeleza0921**.
-
-The source code, content, and design in this repository are the project owner's work.
 
 © 2026 STRANDPATH. All rights reserved.

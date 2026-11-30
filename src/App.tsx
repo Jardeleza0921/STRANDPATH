@@ -128,7 +128,7 @@ export function App() {
             {<Route
               path="/admin"
               element={
-                <RequireAuth roles={['admin', 'guidance']}>
+                <RequireAuth roles={['admin']}>
                   <AdminShell />
                 </RequireAuth>
               }

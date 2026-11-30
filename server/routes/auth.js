@@ -16,6 +16,7 @@ import {
   verifyOtp
 } from '../auth.js';
 import { templates, emailStatus } from '../mailer.js';
+import { accountExpiration, enrollmentYear, normalizeGrade } from '../../shared/grades.js';
 import { googleConfig, googleStatus, authorizationUrl, exchangeCode, verifyIdToken } from '../google.js';
 
 const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
@@ -81,7 +82,7 @@ export function registerAuthRoutes(router, { db, mailer, limit, publicUser, getP
       email: emailStatus(),
       otpTtlMinutes: OTP_TTL_MINUTES,
       passwordRule: 'At least 8 characters, including a letter and a number.',
-      registration: 'Students only. Staff accounts are provisioned by the school.'
+      registration: 'Students in Grade 6 to Grade 9 only. Administrator accounts are provisioned separately by the school.'
     },
     headers: privateNoStore
   }));
@@ -120,6 +121,8 @@ export function registerAuthRoutes(router, { db, mailer, limit, publicUser, getP
     const problems = passwordProblems(password);
     if (problems.length) throw new HttpError(400, `Password needs ${problems.join(', ')}`);
     if (body.consent !== true) throw new HttpError(400, 'Privacy consent is required to create an account');
+    const gradeLevel = normalizeGrade(body.gradeLevel);
+    if (!gradeLevel) throw new HttpError(400, 'Choose your current grade: Grade 6, 7, 8 or 9.');
     if (get(db, 'SELECT id FROM users WHERE email = ?', email)) {
       throw new HttpError(409, 'An account with this email already exists. Try signing in instead.');
     }
@@ -134,11 +137,19 @@ export function registerAuthRoutes(router, { db, mailer, limit, publicUser, getP
         hashPassword(password),
         now()
       );
+      const year = enrollmentYear();
       run(
         db,
-        'INSERT INTO profiles (user_id, grade_level, school, consent_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        `INSERT INTO profiles
+           (user_id, grade_level, grade_confirmed_at, grade_enrolled_year, grade9_enrolled_year,
+            account_expires_at, school, consent_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
-        optional(body.gradeLevel, 20),
+        gradeLevel,
+        now(),
+        year,
+        gradeLevel === 'Grade 9' ? year : null,
+        accountExpiration(gradeLevel, year),
         optional(body.school, 120),
         now(),
         now()
@@ -200,7 +211,14 @@ export function registerAuthRoutes(router, { db, mailer, limit, publicUser, getP
       throw new HttpError(401, 'Email or password is incorrect');
     }
     if (user.status !== 'active') {
-      throw new HttpError(403, 'This account is suspended. Contact the guidance office.');
+      throw new HttpError(403, 'This account is suspended. Contact the school administrator.');
+    }
+    const loginProfile = getProfile(db, user.id);
+    if (user.expired_at || (loginProfile?.accountExpiresAt && new Date(loginProfile.accountExpiresAt).getTime() < Date.now())) {
+      throw new HttpError(
+        403,
+        'This Grade 9 account has expired and can no longer sign in. Grade 9 is the final supported grade.'
+      );
     }
     run(db, 'UPDATE users SET last_login_at = ? WHERE id = ?', now(), user.id);
     destroyUserSessions(db, user.id);
@@ -522,13 +540,21 @@ export function registerAuthRoutes(router, { db, mailer, limit, publicUser, getP
       }
 
       if (user.status !== 'active') return fail('google_suspended', stateData.intent);
+      const googleProfile = getProfile(db, user.id);
+      if (user.expired_at || (googleProfile?.accountExpiresAt && new Date(googleProfile.accountExpiresAt).getTime() < Date.now())) {
+        return fail('google_expired_account', stateData.intent);
+      }
       run(db, 'UPDATE users SET last_login_at = ? WHERE id = ?', now(), user.id);
       const session = createSession(db, user.id, { remember: true });
+      const needsGrade =
+        user.role === 'student' && (!googleProfile?.gradeLevel || !googleProfile?.gradeConfirmedAt);
       const destination = user.must_change_password
         ? '/change-password'
-        : user.role === 'admin' || user.role === 'guidance'
-          ? '/admin'
-          : '/app';
+        : needsGrade
+          ? '/app/profile?confirmGrade=1'
+          : user.role === 'admin'
+            ? '/admin'
+            : '/app';
       return {
         status: 302,
         body: {},

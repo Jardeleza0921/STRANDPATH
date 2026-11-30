@@ -120,8 +120,9 @@ export function AdminSettings() {
           ))}
         </ul>
         <p className="mt-3 text-[11.5px] leading-relaxed text-faint">
-          Guidance reviewers can see student records and support requests; only administrators can change settings,
-          questionnaires, strands and activities.
+          STRANDPATH has two roles: students and administrators. Administrators can review aggregate statistics and
+          manage settings, questionnaires, strands and activities. Administrator access is provisioned separately and is
+          never granted by student registration or Google sign-up.
         </p>
       </Card>
     </div>

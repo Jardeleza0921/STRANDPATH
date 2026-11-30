@@ -10,6 +10,14 @@
 import { ALGORITHM_VERSION, compareResults, labelFor, scoreAssessment } from '../../../shared/engine.js';
 import type { ActivitySeed, ContentQuestion, StrandSeed } from '../../../shared/content.js';
 import { ACTIVITIES, CATEGORIES, CATEGORY_KEYS, QUESTIONNAIRE_V1, STRANDS } from '../../../shared/content.js';
+import {
+  accountExpiration,
+  canChangeGrade,
+  enrollmentYear,
+  formatExpiration,
+  isValidGrade,
+  normalizeGrade
+} from '../../../shared/grades.js';
 import type {
   Assessment,
   AssessmentResult,
@@ -85,6 +93,11 @@ function requireUser(db: LocalDatabase): LocalUserRecord {
   if (!user) {
     db.session = null;
     throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in to continue');
+  }
+  const profile = db.profiles[String(user.id)];
+  if (profile?.accountExpiresAt && new Date(profile.accountExpiresAt).getTime() <= Date.now()) {
+    db.session = null;
+    throw new ApiError(403, 'ACCOUNT_EXPIRED', `This Grade 9 account expired on ${formatExpiration(profile.accountExpiresAt)}.`);
   }
   return user;
 }
@@ -326,6 +339,10 @@ async function register(body: Record<string, unknown>): Promise<unknown> {
   }
   if (body.password !== body.confirmPassword) throw new ApiError(400, 'PASSWORD_MISMATCH', 'The two passwords do not match.');
   if (body.consent !== true) throw new ApiError(400, 'CONSENT_REQUIRED', 'Please accept the privacy notice to create an account.');
+  const gradeLevel = normalizeGrade(body.gradeLevel);
+  if (!gradeLevel) {
+    throw new ApiError(400, 'INVALID_GRADE', 'Choose your current grade: Grade 6, 7, 8 or 9.');
+  }
 
   const existing = readDb().users.find((user) => user.email === email);
   if (existing) throw new ApiError(409, 'EMAIL_IN_USE', 'An account already exists for this email on this device.');
@@ -348,7 +365,12 @@ async function register(body: Record<string, unknown>): Promise<unknown> {
     };
     db.users.push(user);
     const profile = ensureProfile(db, user.id);
-    profile.gradeLevel = typeof body.gradeLevel === 'string' && body.gradeLevel ? body.gradeLevel : null;
+    const year = enrollmentYear();
+    profile.gradeLevel = gradeLevel;
+    profile.gradeConfirmedAt = now();
+    profile.gradeEnrolledYear = year;
+    profile.grade9EnrolledYear = gradeLevel === 'Grade 9' ? year : null;
+    profile.accountExpiresAt = accountExpiration(gradeLevel, year);
     profile.school = typeof body.school === 'string' && body.school ? body.school.slice(0, 120) : null;
     profile.consentAt = now();
     profile.updatedAt = now();
@@ -376,6 +398,14 @@ async function login(body: Record<string, unknown>): Promise<unknown> {
   const fresh = readDb();
   const current = fresh.users.find((row) => row.id === user.id);
   if (!current) throw new ApiError(401, 'INVALID_CREDENTIALS', 'The email or password is incorrect.');
+  const currentProfile = fresh.profiles[String(current.id)];
+  if (currentProfile?.accountExpiresAt && new Date(currentProfile.accountExpiresAt).getTime() <= Date.now()) {
+    throw new ApiError(
+      403,
+      'ACCOUNT_EXPIRED',
+      `This Grade 9 account expired on ${formatExpiration(currentProfile.accountExpiresAt)} and can no longer sign in.`
+    );
+  }
   finishWithSession(fresh, current, remember);
   return { user: publicUser(current), profile: profilePayload(fresh, current.id) };
 }
@@ -774,7 +804,28 @@ function readDbRoute<T>(
       if (!target) throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in to continue');
       if (payload.name !== undefined) target.name = text(payload.name, 'Name', { min: 2, max: 80 });
       const profile = ensureProfile(current, user.id);
-      profile.gradeLevel = optionalText(payload.gradeLevel, 20);
+      if (payload.gradeLevel !== undefined && payload.gradeLevel !== null) {
+        const requested = normalizeGrade(payload.gradeLevel);
+        if (!requested) throw new ApiError(400, 'INVALID_GRADE', 'Choose Grade 6, 7, 8 or 9.');
+        if (isValidGrade(profile.gradeLevel) && !canChangeGrade(profile.gradeLevel, requested)) {
+          throw new ApiError(
+            400,
+            'GRADE_LOCKED',
+            'Grades only move forward one level at a time, and Grade 9 is the final grade.'
+          );
+        }
+        if (!isValidGrade(requested)) throw new ApiError(400, 'INVALID_GRADE', 'Unsupported grade.');
+        if (profile.gradeLevel !== requested) {
+          const year = enrollmentYear();
+          profile.gradeLevel = requested;
+          profile.gradeConfirmedAt = now();
+          profile.gradeEnrolledYear = year;
+          if (requested === 'Grade 9') {
+            profile.grade9EnrolledYear = year;
+            profile.accountExpiresAt = accountExpiration(requested, year);
+          }
+        }
+      }
       profile.school = optionalText(payload.school, 120);
       profile.city = optionalText(payload.city, 120);
       profile.interests = optionalText(payload.interests, 500);

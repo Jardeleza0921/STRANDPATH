@@ -17,7 +17,8 @@ const OAUTH_MESSAGES: Record<string, string> = {
   google_cancelled: 'Google sign-in was cancelled.',
   google_failed: 'Google could not complete the sign-in. Please try again or use your email and password.',
   google_email_unverified: 'Your Google email is not verified, so it cannot be linked automatically.',
-  google_suspended: 'This account is suspended. Contact your guidance office.',
+  google_suspended: 'This account is suspended. Contact the school administrator.',
+  google_expired_account: 'This Grade 9 account has expired and can no longer sign in.',
   consent_required: 'Please accept the privacy notice before creating an account with Google.'
 };
 

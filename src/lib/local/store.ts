@@ -5,6 +5,10 @@ const STORAGE_KEY = 'strandpath.static.v1';
 function emptyProfile(): LocalProfileRecord {
   return {
     gradeLevel: null,
+    gradeConfirmedAt: null,
+    gradeEnrolledYear: null,
+    grade9EnrolledYear: null,
+    accountExpiresAt: null,
     school: null,
     city: null,
     interests: null,

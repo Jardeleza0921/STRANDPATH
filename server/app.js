@@ -7,6 +7,7 @@ import { readJson, sendJson, sendError, securityHeaders, serveStatic } from './h
 import { sessionUser, pruneSessions, readCookies, createRateLimiter } from './auth.js';
 import { scoreAssessment, compareResults, ALGORITHM_VERSION, labelFor } from '../shared/engine.js';
 import { CATEGORIES, CATEGORY_KEYS } from '../shared/content.js';
+import { accountExpiration, canChangeGrade, enrollmentYear, normalizeGrade } from '../shared/grades.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { createMailer } from './mailer.js';
@@ -47,6 +48,10 @@ function getProfile(db, userId) {
   if (!row) return null;
   return {
     gradeLevel: row.grade_level,
+    gradeConfirmedAt: row.grade_confirmed_at,
+    gradeEnrolledYear: row.grade_enrolled_year,
+    grade9EnrolledYear: row.grade9_enrolled_year,
+    accountExpiresAt: row.account_expires_at,
     school: row.school,
     city: row.city,
     interests: row.interests,
@@ -344,18 +349,54 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
   router.put('/api/profile', async ({ user, body }) => {
     const name = body.name !== undefined ? str(body.name, { min: 2, max: 80, field: 'Name' }) : user.name;
+    const existing = getProfile(db, user.id);
+
+    // Grade changes only move forward one level at a time (Grade 6 -> 9). A
+    // confirmed grade can be kept, but never reset, so expiry cannot be bypassed.
+    let gradeLevel = existing?.gradeLevel ?? null;
+    if (body.gradeLevel !== undefined && body.gradeLevel !== null && body.gradeLevel !== '') {
+      const requested = normalizeGrade(body.gradeLevel);
+      if (!requested) throw new HttpError(400, 'Choose Grade 6, 7, 8 or 9.');
+      if (normalizeGrade(existing?.gradeLevel) && !canChangeGrade(existing.gradeLevel, requested)) {
+        throw new HttpError(400, 'Grades only move forward one level at a time, and Grade 9 is the final grade.');
+      }
+      if (existing?.gradeLevel !== requested) {
+        gradeLevel = requested;
+        const year = enrollmentYear();
+        run(
+          db,
+          `UPDATE profiles SET grade_level = ?, grade_confirmed_at = ?, grade_enrolled_year = ?,
+             grade9_enrolled_year = COALESCE(grade9_enrolled_year, ?), account_expires_at = ?, updated_at = ?
+           WHERE user_id = ?`,
+          requested,
+          now(),
+          year,
+          requested === 'Grade 9' ? year : null,
+          accountExpiration(requested, year),
+          now(),
+          user.id
+        );
+      }
+    }
+    // Only write once the grade change has been accepted, so an invalid grade
+    // does not leave a half-applied profile update.
     run(db, 'UPDATE users SET name = ? WHERE id = ?', name, user.id);
     run(
       db,
-      `INSERT INTO profiles (user_id, grade_level, school, city, interests, strengths, goals, learning_preference, career_interest, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO profiles
+         (user_id, grade_level, grade_confirmed_at, school, city, interests, strengths, goals,
+          learning_preference, career_interest, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
-         grade_level = excluded.grade_level, school = excluded.school, city = excluded.city,
+         grade_level = excluded.grade_level,
+         grade_confirmed_at = COALESCE(profiles.grade_confirmed_at, excluded.grade_confirmed_at),
+         school = excluded.school, city = excluded.city,
          interests = excluded.interests, strengths = excluded.strengths, goals = excluded.goals,
          learning_preference = excluded.learning_preference, career_interest = excluded.career_interest,
          updated_at = excluded.updated_at`,
       user.id,
-      optionalStr(body.gradeLevel, 20),
+      gradeLevel,
+      gradeLevel ? now() : null,
       optionalStr(body.school, 120),
       optionalStr(body.city, 120),
       optionalStr(body.interests, 500),

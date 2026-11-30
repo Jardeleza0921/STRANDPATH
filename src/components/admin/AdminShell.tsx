@@ -20,13 +20,13 @@ import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 const nav = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboardIcon, end: true },
   { to: '/admin/students', label: 'Students', icon: UsersIcon },
-  { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon, adminOnly: true },
-  { to: '/admin/strands', label: 'Strands', icon: FileClockIcon, adminOnly: true },
-  { to: '/admin/activities', label: 'Activities', icon: ActivityIcon, adminOnly: true },
+  { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon },
+  { to: '/admin/strands', label: 'Strands', icon: FileClockIcon },
+  { to: '/admin/activities', label: 'Activities', icon: ActivityIcon },
   { to: '/admin/tickets', label: 'Support requests', icon: LifeBuoyIcon },
-  { to: '/admin/analytics', label: 'Analytics', icon: BarChart3Icon, adminOnly: true },
-  { to: '/admin/settings', label: 'AI & system settings', icon: SettingsIcon, adminOnly: true },
-  { to: '/admin/logs', label: 'Activity log', icon: FileClockIcon, adminOnly: true }
+  { to: '/admin/analytics', label: 'Analytics', icon: BarChart3Icon },
+  { to: '/admin/settings', label: 'System settings', icon: SettingsIcon },
+  { to: '/admin/logs', label: 'Activity log', icon: FileClockIcon }
 ];
 
 export function AdminShell() {
@@ -51,7 +51,6 @@ export function AdminShell() {
       </div>
       <nav aria-label="Administration" className="mt-4 flex-1 space-y-0.5">
         {nav
-          .filter((item) => !item.adminOnly || user?.role === 'admin')
           .map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -93,7 +92,7 @@ export function AdminShell() {
       <div className="mt-3 rounded-md bg-white/10 px-3 py-3">
         <p className="truncate text-[13px] font-medium text-panel-ink">{user?.name}</p>
         <p className="mt-0.5 truncate text-[11px] text-panel-muted">
-          {user?.role === 'admin' ? 'Administrator' : 'Guidance reviewer'}
+          Administrator
         </p>
       </div>
     </div>

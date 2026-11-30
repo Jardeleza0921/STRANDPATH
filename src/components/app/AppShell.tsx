@@ -33,7 +33,7 @@ const nav = [
   { to: '/app/pathways', label: 'Explore Your Future', icon: RouteIcon },
   { to: '/app/progress', label: 'Track My Progress', icon: BarChart3Icon },
   { to: '/app/history', label: 'My Previous Assessments', icon: HistoryIcon },
-  { to: '/app/assistance', label: 'Strand Assistance', icon: MessageCircleIcon },
+  { to: '/app/assistance', label: 'AI Strand Assistance', icon: MessageCircleIcon },
   { to: '/app/support', label: 'Get Help', icon: LifeBuoyIcon }
 ];
 
@@ -125,7 +125,7 @@ export function AppShell() {
             {label}
           </NavLink>
         ))}
-        {(user?.role === 'admin' || user?.role === 'guidance') && (
+        {user?.role === 'admin' && (
           <Link
             to="/admin"
             onClick={close}

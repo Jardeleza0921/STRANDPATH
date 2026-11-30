@@ -224,10 +224,10 @@ export function Settings() {
         ) : (
           <ul className="mt-3 space-y-2 text-[13px] leading-relaxed text-muted">
             <li>• Your profile, answers, scores, plan and support requests are stored in the school's STRANDPATH database.</li>
-            <li>• Only you and authorised guidance staff can view your records. Staff access is logged.</li>
-            <li>• Strand Assistance runs in your browser and receives no more than the records already shown on this page.</li>
+            <li>• Only you and the authorised system administrator can view your records. Administrator access is logged.</li>
+            <li>• AI Strand Assistance runs in your browser and receives no more than the records already shown on this page.</li>
             <li>• You can export a copy of your records from the Profile page at any time.</li>
-            <li>• Retention follows your school's policy; ask the guidance office for the current period.</li>
+            <li>• Grade 9 accounts expire on 30 April of the following year, after which they can no longer sign in.</li>
           </ul>
         )}
       </Card>

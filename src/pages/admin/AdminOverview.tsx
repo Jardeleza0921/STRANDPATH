@@ -19,6 +19,8 @@ interface Overview {
     verifiedStudents: number;
     unverifiedStudents: number;
     suspendedStudents: number;
+    expiredStudents: number;
+    gradeDistribution: Record<string, number>;
     newStudents7d: number;
     newStudents30d: number;
     postParticipants: number;
@@ -63,6 +65,22 @@ export function AdminOverview() {
         <Stat label="Students with a plan" value={data.counts.studentsWithPrograms} note={`${data.counts.activePrograms} active programmes`} />
         <Stat label="Activities completed" value={data.counts.completedActivities} note={`${data.counts.completedPrograms} programmes completed`} />
       </div>
+
+      <Card className="mt-5 p-5">
+        <h2 className="text-[15px] font-semibold text-ink">Students per grade</h2>
+        <p className="mt-1 text-[12px] text-muted">STRANDPATH supports Grade 6 to Grade 9 only. Expired Grade 9 accounts are excluded from active counts.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-4">
+          {['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].map((grade) => (
+            <div key={grade} className="rounded-md border border-line bg-surface2/40 px-4 py-3">
+              <p className="text-[12px] font-medium text-muted">{grade}</p>
+              <p className="mt-1 text-[22px] font-semibold text-ink">{data.counts.gradeDistribution?.[grade] ?? 0}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-[11.5px] text-faint">
+          {data.counts.gradeDistribution?.['Not set'] ?? 0} student(s) have not confirmed a grade · {data.counts.expiredStudents ?? 0} expired
+        </p>
+      </Card>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         <Card className="p-5">

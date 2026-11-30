@@ -16,7 +16,7 @@ const links = [
 
 export function SiteHeader() {
   const { user, loading } = useAuth();
-  const home = user?.role === 'admin' || user?.role === 'guidance' ? '/admin' : '/app';
+  const home = user?.role === 'admin' ? '/admin' : '/app';
 
   return (
     <header className="sp-panel sticky top-0 z-30 rounded-none border-x-0 border-t-0">

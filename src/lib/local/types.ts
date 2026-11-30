@@ -14,6 +14,10 @@ export interface LocalUserRecord {
 
 export interface LocalProfileRecord {
   gradeLevel: string | null;
+  gradeConfirmedAt: string | null;
+  gradeEnrolledYear: number | null;
+  grade9EnrolledYear: number | null;
+  accountExpiresAt: string | null;
   school: string | null;
   city: string | null;
   interests: string | null;

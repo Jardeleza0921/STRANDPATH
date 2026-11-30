@@ -4,7 +4,7 @@ import { CATEGORY_KEYS, CATEGORIES } from '../../shared/content.js';
 import { labelFor } from '../../shared/engine.js';
 
 const ADMIN = { auth: true, roles: ['admin'] };
-const STAFF = { auth: true, roles: ['admin', 'guidance'] };
+const STAFF = { auth: true, roles: ['admin'] };
 
 const text = (value, field, { min = 0, max = 2000 } = {}) => {
   if (typeof value !== 'string') throw new HttpError(400, `${field} must be text`);
@@ -61,6 +61,78 @@ function assertDraft(row) {
   }
 }
 
+/**
+ * Validation gate for a questionnaire version. A version can only be published
+ * (activated) after this returns no problems. Warnings are recorded but do not
+ * block publication.
+ */
+function validateQuestionnaire(db, questionnaireId) {
+  const problems = [];
+  const warnings = [];
+  const questions = all(
+    db,
+    'SELECT * FROM questions WHERE questionnaire_id = ? AND enabled = 1 ORDER BY order_index',
+    questionnaireId
+  );
+  if (!questions.length) problems.push('The version has no enabled questions.');
+  if (questions.length && questions.length < 5) warnings.push('Fewer than five questions may not cover the assessment factors.');
+
+  const seenCodes = new Set();
+  for (const question of questions) {
+    const label = question.code || `question ${question.id}`;
+    if (!question.code) problems.push('A question is missing its code.');
+    if (seenCodes.has(question.code)) problems.push(`Duplicate question code: ${question.code}.`);
+    seenCodes.add(question.code);
+    if (!question.section || !String(question.section).trim()) problems.push(`${label} has no section.`);
+    if (!question.prompt || String(question.prompt).trim().length < 8) problems.push(`${label} has no clear question text.`);
+    if (!['single', 'multi', 'scale'].includes(question.kind)) problems.push(`${label} has an invalid answer type.`);
+    if (!(Number(question.weight) > 0) || Number(question.weight) > 10) problems.push(`${label} has an invalid weight (must be between 0 and 10).`);
+    if (/grade\s*1[012]\b/i.test(question.prompt ?? '')) {
+      problems.push(`${label} mentions Grade 10-12, which is outside the Grade 6-9 scope.`);
+    }
+
+    const options = all(db, 'SELECT * FROM question_options WHERE question_id = ? ORDER BY order_index', question.id);
+    if (!options.length) problems.push(`${label} has no answer choices.`);
+    if (question.kind === 'multi' && question.max_choices) {
+      if (Number(question.max_choices) < 1 || Number(question.max_choices) > options.length) {
+        problems.push(`${label} has an invalid number of allowed choices.`);
+      }
+    }
+    const optionCodes = new Set();
+    for (const option of options) {
+      if (!option.code) problems.push(`${label} has an answer choice without a code.`);
+      if (optionCodes.has(option.code)) problems.push(`${label} has duplicate answer choice codes.`);
+      optionCodes.add(option.code);
+      if (!option.label || !String(option.label).trim()) problems.push(`${label} has an answer choice without a label.`);
+      const scores = parseJson(option.scores, {});
+      if (!scores || typeof scores !== 'object') {
+        problems.push(`${label} choice "${option.code}" has invalid scores.`);
+        continue;
+      }
+      const keys = Object.keys(scores);
+      if (!keys.length) warnings.push(`${label} choice "${option.code}" is neutral and adds no factor scores.`);
+      for (const key of keys) {
+        if (!CATEGORY_KEYS.includes(key)) problems.push(`${label} choice "${option.code}" uses an unknown factor "${key}".`);
+        if (typeof scores[key] !== 'number' || Number.isNaN(scores[key]) || scores[key] < 0) {
+          problems.push(`${label} choice "${option.code}" has an invalid score for "${key}".`);
+        }
+      }
+    }
+  }
+
+  const covered = new Set();
+  for (const question of questions) {
+    for (const option of all(db, 'SELECT scores FROM question_options WHERE question_id = ?', question.id)) {
+      for (const key of Object.keys(parseJson(option.scores, {}))) covered.add(key);
+    }
+  }
+  for (const key of CATEGORY_KEYS) {
+    if (!covered.has(key)) warnings.push(`No answer choice scores the "${key}" factor, so that factor cannot influence results.`);
+  }
+
+  return { problems, warnings, questionCount: questions.length };
+}
+
 export function registerAdminRoutes(router, deps) {
   const { db, supportTicketPayload, assessmentSummary, programPayload } = deps;
 
@@ -69,7 +141,21 @@ export function registerAdminRoutes(router, deps) {
   router.get('/api/admin/overview', async () => {
     const count = (sql, ...params) => Number(get(db, sql, ...params)?.n ?? 0);
     const students = count("SELECT COUNT(*) AS n FROM users WHERE role = 'student'");
-    const activeStudents = count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND status = 'active'");
+    const activeStudents = count(
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND status = 'active' AND expired_at IS NULL"
+    );
+    const expiredStudents = count(
+      "SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND expired_at IS NOT NULL"
+    );
+    const gradeDistribution = {};
+    for (const grade of ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Not set']) {
+      gradeDistribution[grade] = grade === 'Not set'
+        ? count("SELECT COUNT(*) AS n FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.role = 'student' AND (p.grade_level IS NULL OR p.grade_level = '')")
+        : count(
+            "SELECT COUNT(*) AS n FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.role = 'student' AND p.grade_level = ?",
+            grade
+          );
+    }
     const verifiedStudents = count(
       "SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND email_verified_at IS NOT NULL"
     );
@@ -109,6 +195,8 @@ export function registerAdminRoutes(router, deps) {
           suspendedStudents,
           newStudents7d,
           newStudents30d,
+          expiredStudents,
+          gradeDistribution,
           postParticipants,
           studentsWithPrograms,
           highPriorityTickets,
@@ -313,6 +401,8 @@ export function registerAdminRoutes(router, deps) {
       version: q.version,
       title: q.title,
       status: q.status,
+      validationStatus: q.validation_status ?? (q.status === 'active' ? 'published' : 'draft'),
+      validatedAt: q.validated_at ?? null,
       notes: q.notes,
       createdAt: q.created_at,
       activatedAt: q.activated_at,
@@ -396,7 +486,7 @@ export function registerAdminRoutes(router, deps) {
     const id = tx(db, () => {
       const { id: newId } = run(
         db,
-        "INSERT INTO questionnaires (version, title, status, notes, created_at) VALUES (?, ?, 'draft', ?, ?)",
+        "INSERT INTO questionnaires (version, title, status, validation_status, notes, created_at) VALUES (?, ?, 'draft', 'draft', ?, ?)",
         version,
         title,
         body.notes ? text(body.notes, 'Notes', { max: 4000 }) : source?.notes ?? '',
@@ -443,11 +533,38 @@ export function registerAdminRoutes(router, deps) {
     return { status: 201, body: { id, version, status: 'draft' } };
   }, ADMIN);
 
+  router.post('/api/admin/questionnaires/:id/validate', async ({ params, user }) => {
+    const q = questionnaireRow(db, params.id);
+    const result = validateQuestionnaire(db, q.id);
+    const status = result.problems.length ? 'needs_review' : 'validated';
+    run(
+      db,
+      'UPDATE questionnaires SET validation_status = ?, validated_at = ? WHERE id = ?',
+      status,
+      result.problems.length ? null : now(),
+      q.id
+    );
+    audit(db, user.id, 'questionnaire.validate', `questionnaire:${q.id}`, {
+      status,
+      problems: result.problems.length,
+      warnings: result.warnings.length
+    });
+    return { body: { ok: true, status, ...result } };
+  }, ADMIN);
+
   router.post('/api/admin/questionnaires/:id/activate', async ({ params, user }) => {
     const q = questionnaireRow(db, params.id);
     if (q.status === 'active') throw new HttpError(409, 'This version is already active');
+    if ((q.validation_status ?? '') !== 'validated') {
+      throw new HttpError(409, 'Validate this version before publishing it. Only validated questionnaires can be published.');
+    }
     const enabled = Number(get(db, 'SELECT COUNT(*) AS n FROM questions WHERE questionnaire_id = ? AND enabled = 1', q.id)?.n ?? 0);
     if (!enabled) throw new HttpError(409, 'Add at least one enabled question before activating this version');
+    const result = validateQuestionnaire(db, q.id);
+    if (result.problems.length) {
+      run(db, "UPDATE questionnaires SET validation_status = 'needs_review', validated_at = NULL WHERE id = ?", q.id);
+      throw new HttpError(409, `This version has validation problems: ${result.problems.slice(0, 3).join(' ')}`);
+    }
     tx(db, () => {
       run(db, "UPDATE questionnaires SET status = 'archived' WHERE status = 'active'");
       run(db, "UPDATE questionnaires SET status = 'active', activated_at = ? WHERE id = ?", now(), q.id);
@@ -840,8 +957,8 @@ export function registerAdminRoutes(router, deps) {
       values.push(body.priority);
     }
     if (body.assignedTo !== undefined) {
-      const staff = get(db, "SELECT id FROM users WHERE id = ? AND role IN ('admin','guidance')", Number(body.assignedTo));
-      if (!staff) throw new HttpError(400, 'Assignee must be an administrator or guidance user');
+      const staff = get(db, "SELECT id FROM users WHERE id = ? AND role = 'admin'", Number(body.assignedTo));
+      if (!staff) throw new HttpError(400, 'Assignee must be an administrator');
       fields.push('assigned_to = ?');
       values.push(staff.id);
     }
@@ -879,7 +996,7 @@ export function registerAdminRoutes(router, deps) {
         notice: getSetting(db, 'system.notice', '')
       },
       questionnaire: get(db, "SELECT version, status, activated_at FROM questionnaires WHERE status='active'"),
-      staff: all(db, "SELECT id, name, email, role FROM users WHERE role IN ('admin','guidance') ORDER BY role")
+      staff: all(db, "SELECT id, name, email, role FROM users WHERE role = 'admin' ORDER BY name")
     }
   }), ADMIN);
 

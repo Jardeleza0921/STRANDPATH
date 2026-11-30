@@ -49,7 +49,7 @@ export function Landing() {
             </h1>
             <p className="mt-6 max-w-xl text-[18px] leading-relaxed text-muted">
               Explore your strengths, interests, and possible pathways before choosing your next step. StrandPath
-              helps Senior High School students understand which strands may suit them — and where those strands can
+              helps Grade 6 to Grade 9 students understand which strands may suit them — and where those strands can
               lead.
             </p>
 
@@ -87,7 +87,7 @@ export function Landing() {
             </div>
             <div>
               <p className="max-w-2xl text-[17px] leading-relaxed text-ink">
-                Choosing a Senior High School strand is one of the first big decisions a student makes about their
+                Preparing for a Senior High School strand is one of the first big decisions a student makes about their
                 future, and it is often made quickly, with limited information. StrandPath slows that moment down.
               </p>
               <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-muted">

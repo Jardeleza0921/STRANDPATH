@@ -8,6 +8,8 @@ interface Version {
   version: string;
   title: string;
   status: 'draft' | 'active' | 'archived';
+  validationStatus?: string;
+  validatedAt?: string | null;
   notes: string | null;
   createdAt: string;
   activatedAt: string | null;
@@ -106,7 +108,7 @@ export function AdminQuestionnaire() {
       <PageHeader
         eyebrow="Assessment management"
         title="Questionnaire versions"
-        description="Active versions are immutable so completed assessments stay interpretable. To change questions, create a draft, edit it, then activate it."
+        description="Active versions are immutable so completed assessments stay interpretable. To change questions, create a draft, edit it, validate it, then publish it."
       />
 
       {error && <div className="mt-4"><ErrorState message={error} onRetry={loadVersions} /></div>}
@@ -140,21 +142,40 @@ export function AdminQuestionnaire() {
                         </button>
                       </td>
                       <td className="px-4 py-3">
-                        <Chip tone={version.status === 'active' ? 'success' : version.status === 'draft' ? 'warn' : 'neutral'}>{version.status}</Chip>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Chip tone={version.status === 'active' ? 'success' : version.status === 'draft' ? 'warn' : 'neutral'}>{version.status}</Chip>
+                          <Chip tone={version.validationStatus === 'validated' ? 'success' : version.validationStatus === 'needs_review' ? 'warn' : 'neutral'}>
+                            {(version.validationStatus ?? 'unvalidated').replace('_', ' ')}
+                          </Chip>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-muted">{version.enabledCount} enabled / {version.questionCount}</td>
                       <td className="px-4 py-3 text-muted">{version.submissionCount}</td>
                       <td className="px-4 py-3 text-muted">{formatDate(version.createdAt)}</td>
                       <td className="px-4 py-3 text-right">
                         {version.status === 'draft' && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={busy}
-                            onClick={() => run(() => api.post(`/admin/questionnaires/${version.id}/activate`), `Version ${version.version} is now active.`)}
-                          >
-                            Activate
-                          </Button>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                run(
+                                  () => api.post(`/admin/questionnaires/${version.id}/validate`),
+                                  `Version ${version.version} checked. Only validated versions can be published.`
+                                )
+                              }
+                            >
+                              Validate
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={busy || version.validationStatus !== 'validated'}
+                              onClick={() => run(() => api.post(`/admin/questionnaires/${version.id}/activate`), `Version ${version.version} is now active.`)}
+                            >
+                              Publish
+                            </Button>
+                          </div>
                         )}
                         {version.status === 'active' && <span className="text-[11.5px] text-faint">Read-only</span>}
                       </td>

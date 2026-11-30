@@ -40,8 +40,8 @@ export function About() {
           </div>
           <div className="space-y-4 text-[16px] leading-relaxed text-muted">
             <p className="text-[17px] text-ink">
-              Grade 10 students are asked to pick a strand at a point when few have had a structured chance to think
-              about what they are good at or what they enjoy.
+              Students in Grades 6 to 9 are often asked to think about a Senior High School strand before they have
+              had a structured chance to explore what they are good at or what they enjoy.
             </p>
             <p>
               Guidance offices are often responsible for hundreds of students at once, and the conversation that

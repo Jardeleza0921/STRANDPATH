@@ -68,7 +68,8 @@ export function sessionUser(db, token) {
   const row = db
     .prepare(
       `SELECT s.token_hash, s.expires_at, u.id, u.name, u.email, u.role, u.status,
-              u.email_verified_at, u.must_change_password, p.theme
+              u.email_verified_at, u.must_change_password, u.expired_at, p.theme,
+              p.account_expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN profiles p ON p.user_id = u.id
@@ -81,6 +82,14 @@ export function sessionUser(db, token) {
     return null;
   }
   if (row.status !== 'active') return null;
+  // Grade 9 accounts expire on April 30 of the following year. Expiration is
+  // enforced here, on every authenticated request, not by hiding pages.
+  if (row.expired_at) return null;
+  if (row.account_expires_at && new Date(row.account_expires_at).getTime() < Date.now()) {
+    db.prepare('UPDATE users SET expired_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.id);
+    return null;
+  }
   return {
     id: Number(row.id),
     name: row.name,

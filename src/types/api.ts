@@ -1,4 +1,4 @@
-export type Role = 'student' | 'guidance' | 'admin';
+export type Role = 'student' | 'admin';
 export type ThemeName = 'green' | 'blue' | 'red' | 'violet';
 
 export interface User {
@@ -15,6 +15,10 @@ export interface User {
 
 export interface Profile {
   gradeLevel: string | null;
+  gradeConfirmedAt?: string | null;
+  gradeEnrolledYear?: number | null;
+  grade9EnrolledYear?: number | null;
+  accountExpiresAt?: string | null;
   school: string | null;
   city: string | null;
   interests: string | null;

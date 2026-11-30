@@ -5,7 +5,7 @@ import { Role } from '../types/api';
 import { LoadingBlock } from './ui/Primitives';
 
 export function RequireAuth({ children, roles }: { children: React.ReactNode; roles?: Role[] }) {
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const location = useLocation();
   const home = user?.role === 'student' ? '/app' : '/admin';
 
@@ -27,6 +27,14 @@ export function RequireAuth({ children, roles }: { children: React.ReactNode; ro
   }
   if (roles && !roles.includes(user.role)) {
     return <Navigate to={home} replace />;
+  }
+  // Students must confirm a supported grade (Grade 6-9) before using the app.
+  if (
+    user.role === 'student' &&
+    (!profile?.gradeLevel || !profile?.gradeConfirmedAt) &&
+    !location.pathname.startsWith('/app/profile')
+  ) {
+    return <Navigate to="/app/profile?confirmGrade=1" replace />;
   }
   return <>{children}</>;
 }

@@ -35,7 +35,7 @@ export function MobileProfile({ go }: ScreenProps) {
           </span>
           <div className="min-w-0">
             <p className="truncate text-[17px] font-semibold text-ink">Maria Reyes</p>
-            <p className="truncate text-[13px] text-muted">Grade 10 · Section B</p>
+            <p className="truncate text-[13px] text-muted">Grade 9 · Section B</p>
             <p className="truncate text-[13px] text-faint">maria.reyes@school.edu.ph</p>
           </div>
         </div>

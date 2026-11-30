@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DownloadIcon } from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
+import { formatExpiration } from '../../../shared/grades.js';
 import { User } from '../../types/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../../components/ui/Button';
@@ -8,6 +10,9 @@ import { Alert, Card, Field, LoadingBlock, PageHeader, Select, TextArea, TextInp
 
 export function Profile() {
   const { user, profile, refresh, setProfile } = useAuth();
+  const [searchParams] = useSearchParams();
+  const needsGrade = Boolean(user && (!profile?.gradeLevel || !profile?.gradeConfirmedAt));
+  const confirmGrade = needsGrade || searchParams.get('confirmGrade') === '1';
   const [form, setForm] = useState({
     name: '',
     gradeLevel: '',
@@ -96,7 +101,22 @@ export function Profile() {
         <span className="rounded-full border border-line bg-surface px-3 py-1 capitalize">{user.role}</span>
         {profile?.consentAt && <span className="rounded-full border border-line bg-surface px-3 py-1">Consent recorded {formatDate(profile.consentAt)}</span>}
         {profile?.selectedStrand && <span className="rounded-full border border-success/20 bg-success-soft px-3 py-1 text-success">Selected {profile.selectedStrand.toUpperCase()}</span>}
+        {profile?.accountExpiresAt && (
+          <span className="rounded-full border border-warn/30 bg-warn-soft px-3 py-1 text-warn">
+            Grade 9 account expires {formatExpiration(profile.accountExpiresAt)}
+          </span>
+        )}
       </div>
+
+      {confirmGrade && (
+        <div className="mt-4">
+          <Alert tone="info" title="Confirm your current grade">
+            Choose Grade 6, Grade 7, Grade 8 or Grade 9, then save your profile. Grade 9 is the final supported grade
+            and a Grade 9 account expires on 30 April of the following year.
+          </Alert>
+        </div>
+      )}
+
 
       {message && <div className="mt-4"><Alert tone="success">{message}</Alert></div>}
       {error && <div className="mt-4"><Alert tone="danger">{error}</Alert></div>}
@@ -109,13 +129,16 @@ export function Profile() {
               <TextInput id="name" value={form.name} onChange={(e) => update('name', e.target.value)} required minLength={2} maxLength={80} />
             </Field>
             <Field label="Grade level" htmlFor="grade">
-              <Select id="grade" value={form.gradeLevel} onChange={(e) => update('gradeLevel', e.target.value)}>
+                              <Select id="grade" value={form.gradeLevel} onChange={(e) => update('gradeLevel', e.target.value)}>
                 <option value="">Not set</option>
+                <option>Grade 6</option>
+                <option>Grade 7</option>
+                <option>Grade 8</option>
                 <option>Grade 9</option>
-                <option>Grade 10</option>
-                <option>Grade 11</option>
-                <option>Grade 12</option>
               </Select>
+              <p className="mt-1.5 text-[11px] text-faint">
+                Grades only move forward one level at a time. Grade 9 is the final supported grade.
+              </p>
             </Field>
             <Field label="School" htmlFor="school">
               <TextInput id="school" value={form.school} onChange={(e) => update('school', e.target.value)} maxLength={120} />

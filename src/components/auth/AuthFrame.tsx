@@ -35,7 +35,7 @@ export function AuthFrame({
           </li>
           <li className="flex items-start gap-2.5">
             <CheckCircle2Icon className="mt-0.5 h-4 w-4 shrink-0 text-panel-ink/80" aria-hidden />
-            Only you and authorised guidance staff can see your records. Staff access is logged.
+            Only you and the authorised system administrator can see your records. Administrator access is logged.
           </li>
           <li className="flex items-start gap-2.5">
             <SparklesIcon className="mt-0.5 h-4 w-4 shrink-0 text-panel-ink/80" aria-hidden />
