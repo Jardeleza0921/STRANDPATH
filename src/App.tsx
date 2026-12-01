@@ -14,6 +14,10 @@ import { About } from './pages/About';
 import { StrandDetailPage } from './pages/StrandDetailPage';
 import { Careers } from './pages/Careers';
 import { Methodology } from './pages/Methodology';
+import { WhatIsStrandPath } from './pages/site/WhatIsStrandPath';
+import { WhyReflection } from './pages/site/WhyReflection';
+import { Philosophy } from './pages/site/Philosophy';
+import { GetStarted } from './pages/site/GetStarted';
 import { Cover } from './pages/Cover';
 import { DesignSystem } from './pages/DesignSystem';
 import { MobileApp } from './pages/MobileApp';
@@ -29,6 +33,8 @@ import { Dashboard } from './pages/app/Dashboard';
 import { AssessmentIntro } from './pages/app/AssessmentIntro';
 import { Assessment } from './pages/app/Assessment';
 import { AssessmentReview } from './pages/app/AssessmentReview';
+import { AssessmentReviewIndex } from './pages/app/AssessmentReviewIndex';
+import { LearningGuide } from './pages/app/LearningGuide';
 import { Results } from './pages/app/Results';
 import { History } from './pages/app/History';
 import { Compare } from './pages/app/Compare';
@@ -37,6 +43,7 @@ import { StrandDetail } from './pages/app/StrandDetail';
 import { CompareStrands } from './pages/app/CompareStrands';
 import { Pathways } from './pages/app/Pathways';
 import { Program } from './pages/app/Program';
+import { Activities } from './pages/app/Activities';
 import { ActivityPage } from './pages/app/ActivityPage';
 import { Progress } from './pages/app/Progress';
 import { Development } from './pages/app/Development';
@@ -47,6 +54,7 @@ import { Profile } from './pages/app/Profile';
 import { Settings } from './pages/app/Settings';
 
 import { AdminOverview } from './pages/admin/AdminOverview';
+import { AdminSchools } from './pages/admin/AdminSchools';
 import { AdminStudents } from './pages/admin/AdminStudents';
 import { AdminStudentDetail } from './pages/admin/AdminStudentDetail';
 import { AdminQuestionnaire } from './pages/admin/AdminQuestionnaire';
@@ -67,7 +75,11 @@ export function App() {
           <Routes>
             <Route element={<SiteLayout />}>
               <Route path="/" element={<Landing />} />
+              <Route path="/what-is-strandpath" element={<WhatIsStrandPath />} />
               <Route path="/how-it-works" element={<HowItWorks />} />
+              <Route path="/why-reflection" element={<WhyReflection />} />
+              <Route path="/philosophy" element={<Philosophy />} />
+              <Route path="/get-started" element={<GetStarted />} />
               <Route path="/strands" element={<ExploreStrands />} />
               <Route path="/strands/:slug" element={<StrandDetailPage />} />
               <Route path="/careers" element={<Careers />} />
@@ -104,6 +116,7 @@ export function App() {
               <Route index element={<Dashboard />} />
               <Route path="assessment" element={<AssessmentIntro />} />
               <Route path="assessment/:id/q/:index" element={<Assessment />} />
+              <Route path="assessment/review" element={<AssessmentReviewIndex />} />
               <Route path="assessment/:id/review" element={<AssessmentReview />} />
               <Route path="results" element={<Results />} />
               <Route path="results/:id" element={<Results />} />
@@ -116,11 +129,14 @@ export function App() {
               <Route path="development" element={<Development />} />
               <Route path="program" element={<Program />} />
               <Route path="program/activities/:id" element={<ActivityPage />} />
+              <Route path="activities" element={<Activities />} />
+              <Route path="learning-guide" element={<LearningGuide />} />
               <Route path="progress" element={<Progress />} />
               <Route path="post-assessment" element={<PostAssessment />} />
               <Route path="assistance" element={<Assistance />} />
               <Route path="coach" element={<Navigate to="/app/assistance" replace />} />
               <Route path="support" element={<Support />} />
+              <Route path="support/requests" element={<Support />} />
               <Route path="profile" element={<Profile />} />
               <Route path="settings" element={<Settings />} />
             </Route>
@@ -135,11 +151,13 @@ export function App() {
             >
               <Route index element={<AdminOverview />} />
               <Route path="students" element={<AdminStudents />} />
+              <Route path="schools" element={<AdminSchools />} />
               <Route path="students/:id" element={<AdminStudentDetail />} />
               <Route path="questionnaire" element={<AdminQuestionnaire />} />
               <Route path="strands" element={<AdminStrands />} />
               <Route path="activities" element={<AdminActivities />} />
               <Route path="tickets" element={<AdminTickets />} />
+              <Route path="feedback" element={<AdminTickets />} />
               <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />

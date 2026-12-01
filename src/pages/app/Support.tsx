@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { LifeBuoyIcon } from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
 import { SupportTicket } from '../../types/api';
@@ -62,7 +63,10 @@ const helpTopics = [
 ];
 
 export function Support() {
-  const [tab, setTab] = useState<'help' | 'requests'>('help');
+  // /app/support/requests opens straight on the student's own submissions.
+  const { pathname } = useLocation();
+  const tabFromPath = (): 'help' | 'requests' => (pathname.endsWith('/requests') ? 'requests' : 'help');
+  const [tab, setTab] = useState<'help' | 'requests'>(tabFromPath);
   const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
   const [openTicket, setOpenTicket] = useState<number | null>(null);
   const [reply, setReply] = useState('');
@@ -81,6 +85,11 @@ export function Support() {
   useEffect(() => {
     loadTickets();
   }, []);
+
+  useEffect(() => {
+    setTab(tabFromPath());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   const submitTicket = async (event: React.FormEvent) => {
     event.preventDefault();

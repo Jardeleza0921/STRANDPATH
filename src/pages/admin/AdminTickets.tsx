@@ -101,9 +101,9 @@ export function AdminTickets() {
   return (
     <div className="mx-auto max-w-[1150px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <PageHeader
-        eyebrow="Support"
-        title="Support requests"
-        description="Student requests, classified and tracked. Replies are visible to the student and recorded with your staff account."
+        eyebrow="Feedback and support"
+        title="Student feedback and support requests"
+        description="Everything students raise through the support form — assessment problems, technical issues, and general feedback — classified and tracked. Replies are visible to the student and recorded with your staff account."
         actions={
           <Select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter by status">
             <option value="">All statuses</option>

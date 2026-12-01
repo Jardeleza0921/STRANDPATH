@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3Icon,
+  BookOpenIcon,
   ClipboardListIcon,
   CompassIcon,
   FlagIcon,
@@ -9,11 +10,14 @@ import {
   HomeIcon,
   LayersIcon,
   LifeBuoyIcon,
+  ListChecksIcon,
   LogOutIcon,
   MailWarningIcon,
   MenuIcon,
   MessageCircleIcon,
+  RefreshCwIcon,
   RouteIcon,
+  ScaleIcon,
   SettingsIcon,
   SparklesIcon,
   UserIcon,
@@ -22,24 +26,70 @@ import {
 import { Logo } from '../ui/Logo';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
+import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
 
-const nav = [
-  { to: '/app', label: 'Home', icon: HomeIcon, end: true },
-  { to: '/app/assessment', label: "Let's Get Started", icon: ClipboardListIcon },
-  { to: '/app/results', label: 'Your Suggested Strands', icon: CompassIcon },
-  { to: '/app/development', label: 'My Development Journey', icon: FlagIcon },
-  { to: '/app/program', label: 'My Improvement Plan', icon: SparklesIcon },
-  { to: '/app/strands', label: 'Explore Strands', icon: LayersIcon },
-  { to: '/app/pathways', label: 'Explore Your Future', icon: RouteIcon },
-  { to: '/app/progress', label: 'Track My Progress', icon: BarChart3Icon },
-  { to: '/app/history', label: 'My Previous Assessments', icon: HistoryIcon },
-  { to: '/app/assistance', label: 'AI Strand Assistance', icon: MessageCircleIcon },
-  { to: '/app/support', label: 'Get Help', icon: LifeBuoyIcon }
-];
-
-const account = [
-  { to: '/app/profile', label: 'My Profile', icon: UserIcon },
-  { to: '/app/settings', label: 'Settings', icon: SettingsIcon }
+// Grouped so the sidebar never becomes a flat list of twelve unrelated links.
+// Every entry is an existing route; nothing was renamed into a new behaviour.
+const groups: PortalNavGroup[] = [
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    items: [{ to: '/app', label: 'Overview', icon: HomeIcon, end: true }]
+  },
+  {
+    id: 'assessment',
+    label: 'My assessment',
+    items: [
+      { to: '/app/assessment', label: 'Assessment overview', icon: ClipboardListIcon, end: true },
+      { to: '/app/assessment/review', label: 'Assessment review', icon: ListChecksIcon },
+      { to: '/app/results', label: 'My results', icon: CompassIcon },
+      { to: '/app/post-assessment', label: 'Post-assessment', icon: RefreshCwIcon },
+      { to: '/app/history', label: 'Assessment history', icon: HistoryIcon }
+    ]
+  },
+  {
+    id: 'explore',
+    label: 'Explore my future',
+    items: [
+      { to: '/app/strands', label: 'Strand explorer', icon: LayersIcon, end: true },
+      { to: '/app/strands/compare', label: 'Compare strands', icon: ScaleIcon },
+      { to: '/app/pathways', label: 'Career pathways', icon: RouteIcon },
+      { to: '/app/development', label: 'Development journey', icon: FlagIcon }
+    ]
+  },
+  {
+    id: 'assistance',
+    label: 'Strand assistance',
+    items: [
+      { to: '/app/assistance', label: 'Personalized assistance', icon: MessageCircleIcon },
+      { to: '/app/program', label: 'Improvement program', icon: SparklesIcon, end: true },
+      { to: '/app/progress', label: 'My progress', icon: BarChart3Icon }
+    ]
+  },
+  {
+    id: 'resources',
+    label: 'Learning resources',
+    items: [
+      { to: '/app/learning-guide', label: 'Learning guide', icon: BookOpenIcon },
+      { to: '/app/activities', label: 'Recommended activities', icon: LayersIcon }
+    ]
+  },
+  {
+    id: 'support',
+    label: 'Feedback and support',
+    items: [
+      { to: '/app/support', label: 'Get help', icon: LifeBuoyIcon, end: true },
+      { to: '/app/support/requests', label: 'My requests', icon: MessageCircleIcon }
+    ]
+  },
+  {
+    id: 'account',
+    label: 'My account',
+    items: [
+      { to: '/app/profile', label: 'Profile', icon: UserIcon },
+      { to: '/app/settings', label: 'Preferences', icon: SettingsIcon }
+    ]
+  }
 ];
 
 export function AppShell() {
@@ -98,22 +148,9 @@ export function AppShell() {
         <ThemeSwitcher onDark />
       </div>
 
-      <nav aria-label="Student application" className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
-        {nav.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} onClick={close} className="sp-nav-item">
-            <Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
-            {label}
-          </NavLink>
-        ))}
-      </nav>
+      <PortalNav groups={groups} onNavigate={close} label="Student application" />
 
       <div className="mt-3 border-t border-white/10 pt-3">
-        {account.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} onClick={close} className="sp-nav-item">
-            <Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
-            {label}
-          </NavLink>
-        ))}
         {user?.role === 'admin' && (
           <Link to="/admin" onClick={close} className="sp-nav-item">
             <BarChart3Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />

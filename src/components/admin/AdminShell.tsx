@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ActivityIcon,
   ArrowLeftIcon,
   BarChart3Icon,
+  BuildingIcon,
   ClipboardListIcon,
   FileClockIcon,
   LayoutDashboardIcon,
@@ -18,17 +19,35 @@ import {
 import { Logo } from '../ui/Logo';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
+import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
 
-const nav = [
-  { to: '/admin', label: 'Overview', icon: LayoutDashboardIcon, end: true },
-  { to: '/admin/students', label: 'Students', icon: UsersIcon },
-  { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon },
-  { to: '/admin/strands', label: 'Strands', icon: LayersIcon },
-  { to: '/admin/activities', label: 'Activities', icon: ActivityIcon },
-  { to: '/admin/tickets', label: 'Support requests', icon: LifeBuoyIcon },
-  { to: '/admin/analytics', label: 'Analytics', icon: BarChart3Icon },
-  { to: '/admin/settings', label: 'System settings', icon: SettingsIcon },
-  { to: '/admin/logs', label: 'Activity log', icon: FileClockIcon }
+const groups: PortalNavGroup[] = [
+  {
+    id: 'primary',
+    label: 'Primary',
+    items: [
+      { to: '/admin', label: 'Overview', icon: LayoutDashboardIcon, end: true },
+      { to: '/admin/schools', label: 'Schools', icon: BuildingIcon },
+      { to: '/admin/students', label: 'Students', icon: UsersIcon },
+      { to: '/admin/analytics', label: 'Engagement', icon: BarChart3Icon },
+      { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon },
+      { to: '/admin/tickets', label: 'Feedback', icon: LifeBuoyIcon }
+    ]
+  },
+  {
+    id: 'management',
+    label: 'Management',
+    items: [
+      { to: '/admin/strands', label: 'Strand management', icon: LayersIcon },
+      { to: '/admin/activities', label: 'Activity management', icon: ActivityIcon },
+      { to: '/admin/settings', label: 'System settings', icon: SettingsIcon }
+    ]
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    items: [{ to: '/admin/logs', label: 'Administrative log', icon: FileClockIcon }]
+  }
 ];
 
 /**
@@ -88,14 +107,7 @@ export function AdminShell() {
         <ThemeSwitcher onDark />
       </div>
 
-      <nav aria-label="Administration" className="mt-5 flex-1 space-y-0.5 overflow-y-auto pr-1">
-        {nav.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} onClick={close} className="sp-nav-item">
-            <Icon className="h-[17px] w-[17px] shrink-0" aria-hidden />
-            {label}
-          </NavLink>
-        ))}
-      </nav>
+      <PortalNav groups={groups} onNavigate={close} label="Administration" />
 
       <div className="mt-3 border-t border-white/10 pt-3">
         <Link to="/app" onClick={close} className="sp-nav-item">
