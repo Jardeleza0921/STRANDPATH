@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRightIcon, ClipboardListIcon, InfoIcon } from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
 import { AssessmentSummary, QuestionnaireMeta } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import { Alert, Card, ErrorState, LoadingBlock, Notice, PageHeader } from '../../components/ui/Primitives';
+import { SystemInfo } from '../../components/site/SystemInfo';
 
 export function AssessmentIntro() {
   const navigate = useNavigate();
@@ -178,6 +179,21 @@ export function AssessmentIntro() {
           questionnaire version and algorithm version it was scored with.
         </Notice>
       </div>
+
+      <section className="mt-6" aria-labelledby="how-scoring-works">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="how-scoring-works" className="text-[16px] font-semibold text-ink">How this is checked and scored</h2>
+            <p className="mt-1 text-[12.5px] text-muted">Short explanations, no implementation jargon. Open a card to read more.</p>
+          </div>
+          <Link to="/how-it-works" className="text-[12.5px] font-medium text-brand hover:text-brand-dark">
+            Full guide →
+          </Link>
+        </div>
+        <div className="mt-3">
+          <SystemInfo compact />
+        </div>
+      </section>
     </div>
   );
 }

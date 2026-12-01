@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { Logo } from '../ui/Logo';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
+import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
 
 type SiteLink = { to: string; label: string; end?: boolean };
 
@@ -24,15 +25,11 @@ const exploreLinks: SiteLink[] = [
   { to: '/about', label: 'About' }
 ];
 
-const accountLinks: SiteLink[] = [
-  { to: '/login', label: 'Sign In' },
-  { to: '/register', label: 'Register' }
-];
-
+// Sign-in and registration are offered as buttons in the header itself, not as
+// a third expandable menu group. Their routes are unchanged.
 const groups = [
   { id: 'home', label: 'Home', links: homeLinks },
-  { id: 'explore', label: 'Explore', links: exploreLinks },
-  { id: 'account', label: 'Account', links: accountLinks }
+  { id: 'explore', label: 'Explore', links: exploreLinks }
 ];
 
 /**
@@ -46,7 +43,7 @@ export function SiteHeader() {
   const home = user?.role === 'admin' ? '/admin' : '/app';
   const [open, setOpen] = useState(false);
   const [desktopMenu, setDesktopMenu] = useState<string | null>(null);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ home: true, explore: true, account: true });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ home: true, explore: true });
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const desktopNavRef = useRef<HTMLDivElement | null>(null);
@@ -59,8 +56,7 @@ export function SiteHeader() {
 
   useEffect(() => {
     if (!open) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
@@ -70,7 +66,7 @@ export function SiteHeader() {
     document.addEventListener('keydown', onKeyDown);
     panelRef.current?.focus();
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockBodyScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
@@ -191,7 +187,6 @@ export function SiteHeader() {
             <nav aria-label="Public site" className="flex items-center gap-0.5">
               {desktopSubmenu('home', 'Home', homeLinks)}
               {desktopSubmenu('explore', 'Explore', exploreLinks)}
-              {desktopSubmenu('account', 'Account', accountLinks)}
             </nav>
           </div>
 

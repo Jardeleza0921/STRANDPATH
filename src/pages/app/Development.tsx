@@ -25,6 +25,7 @@ import {
   ScoreBar,
   Stat
 } from '../../components/ui/Primitives';
+import { CircularProgress } from '../../components/ui/CircularProgress';
 import { EVIDENCE_NOTE, READINESS_MEANING } from '../../development';
 import type { DevelopmentBundle } from '../../development/load';
 import { loadDevelopment } from '../../development/load';
@@ -190,25 +191,35 @@ export function Development() {
             <TargetIcon className="h-5 w-5 text-brand" aria-hidden />
           </div>
 
-          <div className="mt-5 space-y-4">
-            <div>
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="text-[13.5px] font-medium text-ink">Current readiness · {view.pathway.code}</p>
-                <p className="text-[13px] tabular-nums text-muted">{view.currentReadiness}%</p>
+          <div className="mt-5 grid gap-6 sm:grid-cols-2">
+            <div className="flex items-start gap-4">
+              <CircularProgress
+                percent={view.currentReadiness}
+                tone="accent"
+                size={84}
+                thickness={8}
+                label="Current readiness"
+                caption={view.pathway.code}
+              />
+              <div className="min-w-0 pt-1">
+                <p className="text-[12px] leading-relaxed text-muted">
+                  Weighted alignment between your latest assessment answers and this strand's profile. It can be high
+                  while your skills are still developing, or lower while you are already building them.
+                </p>
               </div>
-              <div className="mt-1.5"><ScoreBar percent={view.currentReadiness} label="Current readiness" /></div>
-              <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
-                Weighted alignment between your latest assessment answers and this strand's profile. It can be high
-                while your skills are still developing, or lower while you are already building them.
-              </p>
             </div>
-            <div>
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="text-[13.5px] font-medium text-ink">Pathway progress · {topStage.stage.name}</p>
-                <p className="text-[13px] tabular-nums text-muted">{view.progressPercent}%</p>
+            <div className="flex items-start gap-4">
+              <CircularProgress
+                percent={view.progressPercent}
+                tone="success"
+                size={84}
+                thickness={8}
+                label="Pathway progress"
+                caption={topStage.stage.name}
+              />
+              <div className="min-w-0 pt-1">
+                <p className="text-[12px] leading-relaxed text-muted">{EVIDENCE_NOTE}</p>
               </div>
-              <div className="mt-1.5"><ScoreBar percent={view.progressPercent} tone="success" label="Pathway progress" /></div>
-              <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{EVIDENCE_NOTE}</p>
             </div>
           </div>
 

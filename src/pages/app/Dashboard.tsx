@@ -4,6 +4,7 @@ import {
   ArrowRightIcon,
   BarChart3Icon,
   ClipboardListIcon,
+  CompassIcon,
   MessageCircleIcon,
   SparklesIcon,
   TargetIcon
@@ -24,6 +25,7 @@ import {
   Stat,
   Chip
 } from '../../components/ui/Primitives';
+import { CircularProgress } from '../../components/ui/CircularProgress';
 
 export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -65,6 +67,18 @@ export function Dashboard() {
   const firstName = data.user.name.split(' ')[0];
   const latest = data.assessment.latestPre;
   const topThree = latest?.ranked.slice(0, 3) ?? [];
+  const view = development?.view ?? null;
+
+  // Both figures below are counts of records that already exist: the two
+  // assessment stages (baseline and follow-up) and the activities in the
+  // current programme. Nothing is estimated.
+  const assessmentStages = (data.assessment.preSubmitted > 0 ? 1 : 0) + (data.assessment.postSubmitted > 0 ? 1 : 0);
+  const assessmentPercent = assessmentStages * 50;
+  const inProgress = data.assessment.inProgress;
+  const assessmentCaption =
+    inProgress && inProgress.total
+      ? `Current attempt ${inProgress.answeredCount ?? 0} of ${inProgress.total} answered`
+      : 'Baseline and follow-up';
 
   return (
     <div className="mx-auto max-w-[1080px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -100,12 +114,11 @@ export function Dashboard() {
         </div>
       )}
 
-      {data.assessment.inProgress && (
+      {inProgress && (
         <div className="mt-6">
           <Alert tone="info" title="You have an assessment in progress">
-            Started {formatDate(data.assessment.inProgress.startedAt, true)}. Your saved answers will be waiting when
-            you return.{' '}
-            <Link to={`/app/assessment/${data.assessment.inProgress.id}/q/1`} className="font-semibold underline">
+            Started {formatDate(inProgress.startedAt, true)}. Your saved answers will be waiting when you return.{' '}
+            <Link to={`/app/assessment/${inProgress.id}/q/1`} className="font-semibold underline">
               Continue it now
             </Link>
             .
@@ -126,79 +139,129 @@ export function Dashboard() {
         </div>
       )}
 
-      {development?.view && (
-        <section className="mt-6" aria-labelledby="where-heading">
-          <Card className="p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Standing: four real progress measurements, then the single next step. */}
+      <section className="mt-6" aria-labelledby="standing-heading">
+        <Card className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="sp-eyebrow">Your standing</p>
+              <h2 id="standing-heading" className="mt-1.5 text-[19px] font-semibold tracking-[-0.015em] text-ink">
+                {view
+                  ? `${view.pathway.code} · ${view.stage.name}`
+                  : latest
+                    ? 'Baseline recorded — choose a strand to build a pathway'
+                    : 'Nothing recorded yet — start with the pre-assessment'}
+              </h2>
+              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted">
+                {view
+                  ? latest && latest.ranked[0] && latest.ranked[0].slug !== view.selectedStrand
+                    ? `Your assessment ranks ${latest.ranked[0].code} highest, and you chose ${view.pathway.code}. The pathway is built around your choice, starting from your current evidence.`
+                    : `You are developing toward ${view.pathway.code}, the strand you chose. Stages are completed by evidence, not by time spent.`
+                  : 'These rings fill as you record real work: a baseline assessment, a chosen strand, a programme and completed activities.'}
+              </p>
+            </div>
+            <Button to={view ? '/app/development' : latest ? '/app/results' : '/app/assessment'} size="sm" variant="secondary">
+              {view ? 'Open my journey' : latest ? 'Review results' : 'Start assessment'}
+              <ArrowRightIcon className="h-4 w-4" aria-hidden />
+            </Button>
+          </div>
+
+          <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6 border-t border-line pt-5 lg:grid-cols-4">
+            <CircularProgress
+              percent={assessmentPercent}
+              value={`${assessmentStages}/2`}
+              label="Assessment path"
+              caption={assessmentCaption}
+            />
+
+            {data.program ? (
+              <CircularProgress
+                percent={data.program.progress.percent}
+                value={`${data.program.progress.completed}/${data.program.progress.total}`}
+                tone="success"
+                label="Improvement programme"
+                caption="Activities in your current plan"
+              />
+            ) : (
+              <StandingEmpty
+                title="No programme yet"
+                body="Built from your results after you choose a strand."
+                to="/app/program"
+                action="See how plans work"
+              />
+            )}
+
+            {view ? (
+              <CircularProgress
+                percent={view.progressPercent}
+                label="Pathway evidence"
+                tone="brand"
+                caption={`Assessment evidence plus completed checkpoints`}
+              />
+            ) : (
+              <StandingEmpty
+                title="No pathway yet"
+                body="Choose a strand to turn evidence into a staged plan."
+                to="/app/development"
+                action="Open development"
+              />
+            )}
+
+            {view ? (
+              <CircularProgress
+                percent={view.currentReadiness}
+                label="Current readiness"
+                tone="accent"
+                caption={`Match between today's answers and ${view.pathway.code}`}
+              />
+            ) : (
+              <StandingEmpty
+                title="No readiness score"
+                body="Readiness appears after your first submitted assessment."
+                to="/app/assessment"
+                action="Take the assessment"
+              />
+            )}
+          </div>
+
+          {view && view.skillsToImprove.length > 0 && (
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">Still developing</p>
+              <ul className="mt-2 grid gap-x-5 gap-y-2 sm:grid-cols-3">
+                {view.skillsToImprove.slice(0, 3).map((skill) => (
+                  <li key={skill.key}>
+                    <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
+                      <span className="text-ink">{skill.label}</span>
+                      <span className="tabular-nums text-muted">
+                        {skill.percent}% / {skill.target}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5">
+                      <ScoreBar percent={skill.percent} tone="muted" label={skill.label} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {view?.nextAction && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-brand-edge bg-brand-soft px-4 py-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-brand">Where you are now</p>
-                <h2 id="where-heading" className="mt-1 text-[19px] font-semibold tracking-[-0.015em] text-ink">
-                  {development.view.pathway.code} · {development.view.stage.name}
-                </h2>
-                <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                  {latest && latest.ranked[0] && latest.ranked[0].slug !== development.view.selectedStrand
-                    ? `Your assessment ranks ${latest.ranked[0].code} highest, and you chose ${development.view.pathway.code}. The pathway is built around your choice, starting from your current evidence.`
-                    : `You are developing toward ${development.view.pathway.code}, the strand you chose. Stages are completed by evidence, not by time spent.`}
-                </p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-brand-dark">Do this next</p>
+                <p className="mt-0.5 text-[13.5px] font-medium text-ink">{view.nextAction.label}</p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{view.nextAction.detail}</p>
               </div>
-              <Button to="/app/development" size="sm" variant="secondary">
-                Open my journey
+              <Button to={view.nextAction.to} size="sm">
+                Open
                 <ArrowRightIcon className="h-4 w-4" aria-hidden />
               </Button>
             </div>
+          )}
+        </Card>
+      </section>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-3">
-              <div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-[12.5px] text-ink">Current readiness</p>
-                  <span className="text-[12px] tabular-nums text-muted">{development.view.currentReadiness}%</span>
-                </div>
-                <div className="mt-1.5"><ScoreBar percent={development.view.currentReadiness} label="Current readiness" /></div>
-                <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">Match between your answers and {development.view.pathway.code} today.</p>
-              </div>
-              <div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-[12.5px] text-ink">Pathway progress</p>
-                  <span className="text-[12px] tabular-nums text-muted">{development.view.progressPercent}%</span>
-                </div>
-                <div className="mt-1.5"><ScoreBar percent={development.view.progressPercent} tone="success" label="Pathway progress" /></div>
-                <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">Evidence from assessment answers, activities and checkpoints.</p>
-              </div>
-              <div>
-                <p className="text-[12.5px] text-ink">Still developing</p>
-                {development.view.skillsToImprove.length ? (
-                  <ul className="mt-1.5 space-y-1 text-[12px] text-muted">
-                    {development.view.skillsToImprove.slice(0, 3).map((skill) => (
-                      <li key={skill.key} className="flex items-baseline justify-between gap-2">
-                        <span>{skill.label}</span>
-                        <span className="tabular-nums">{skill.percent}% / {skill.target}%</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-1.5 text-[12px] text-muted">No gaps below the stage target right now.</p>
-                )}
-              </div>
-            </div>
-
-            {development.view.nextAction && (
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-brand-edge bg-brand-soft px-4 py-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-brand-dark">Do this next</p>
-                  <p className="mt-0.5 text-[13.5px] font-medium text-ink">{development.view.nextAction.label}</p>
-                  <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{development.view.nextAction.detail}</p>
-                </div>
-                <Button to={development.view.nextAction.to} size="sm">
-                  Open
-                  <ArrowRightIcon className="h-4 w-4" aria-hidden />
-                </Button>
-              </div>
-            )}
-          </Card>
-        </section>
-      )}
-
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Assessments completed" value={data.assessment.preSubmitted + data.assessment.postSubmitted} note={`${data.assessment.preSubmitted} pre · ${data.assessment.postSubmitted} post`} />
         <Stat
           label="Strand selected"
@@ -211,11 +274,11 @@ export function Dashboard() {
               : 'Choose after reviewing results'
           }
         />
-        <Stat label="Activities recorded" value={development?.view?.completedActivities ?? data.program?.progress.completed ?? 0} note={data.program ? `${data.program.progress.completed} of ${data.program.progress.total} in your current plan` : 'Build a plan to start'} />
+        <Stat label="Activities recorded" value={view?.completedActivities ?? data.program?.progress.completed ?? 0} note="Recorded from your reflections" />
         <Stat label="Support requests" value={data.openTickets} note="Open or in review" />
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card className="p-6">
           {latest ? (
             <>
@@ -389,6 +452,30 @@ export function Dashboard() {
           </Alert>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A neutral placeholder that keeps the four-ring row aligned. */
+function StandingEmpty({
+  title,
+  body,
+  to,
+  action
+}: {
+  title: string;
+  body: string;
+  to: string;
+  action: string;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line px-4 py-6 text-center">
+      <CompassIcon className="h-5 w-5 text-faint" aria-hidden />
+      <p className="mt-2 text-[12.5px] font-medium text-ink">{title}</p>
+      <p className="mt-1 max-w-[168px] text-[11px] leading-snug text-muted">{body}</p>
+      <Link to={to} className="mt-2.5 text-[11.5px] font-semibold text-brand hover:text-brand-dark">
+        {action}
+      </Link>
     </div>
   );
 }

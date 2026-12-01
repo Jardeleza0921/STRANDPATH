@@ -6,6 +6,7 @@ import { AssessmentSummary, SupportTicket } from '../../types/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../../components/ui/Button';
 import { Alert, Card, Chip, ErrorState, LoadingBlock, PageHeader, ScoreBar, Select } from '../../components/ui/Primitives';
+import { CircularProgress } from '../../components/ui/CircularProgress';
 
 interface RecordData {
   student: { id: number; name: string; email: string; status: 'active' | 'suspended'; createdAt: string; lastLoginAt: string | null };
@@ -60,6 +61,21 @@ export function AdminStudentDetail() {
   if (error) return <div className="px-4 py-10 sm:px-8"><ErrorState message={error} /></div>;
   if (!data) return <LoadingBlock label="Loading student record…" />;
 
+  const submitted = data.assessments.filter((assessment) => assessment.status === 'submitted');
+  const hasPre = submitted.some((assessment) => assessment.type === 'pre');
+  const hasPost = submitted.some((assessment) => assessment.type === 'post');
+  const stagePercent = (hasPre ? 50 : 0) + (hasPost ? 50 : 0);
+  const latestSubmitted = [...submitted].sort((a, b) =>
+    (b.submittedAt ?? '').localeCompare(a.submittedAt ?? '')
+  )[0];
+  const programmeTotals = data.programs.reduce(
+    (acc, program) => ({ total: acc.total + program.progress.total, completed: acc.completed + program.progress.completed }),
+    { total: 0, completed: 0 }
+  );
+  const programmePercent = programmeTotals.total
+    ? Math.round((programmeTotals.completed / programmeTotals.total) * 100)
+    : 0;
+
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <Link to="/admin/students" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
@@ -85,6 +101,63 @@ export function AdminStudentDetail() {
       />
 
       {actionError && <div className="mt-4"><Alert tone="danger">{actionError}</Alert></div>}
+
+      <Card className="mt-5 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-ink">Monitoring summary</h2>
+            <p className="mt-1 text-[12px] leading-relaxed text-muted">
+              Progress inferred from this student's stored records only.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Chip tone={data.student.status === 'active' ? 'success' : 'accent'}>{data.student.status}</Chip>
+            <Chip>{data.profile?.gradeLevel ?? 'Grade not set'}</Chip>
+            <Chip tone={data.profile?.selectedStrand ? 'brand' : 'neutral'}>
+              {data.profile?.selectedStrand ? data.profile.selectedStrand.toUpperCase() : 'No strand selected'}
+            </Chip>
+            <Chip>Last sign-in {formatDate(data.student.lastLoginAt, true)}</Chip>
+          </div>
+        </div>
+        <div className="mt-5 grid gap-6 sm:grid-cols-3">
+          <CircularProgress
+            percent={stagePercent}
+            value={`${(hasPre ? 1 : 0) + (hasPost ? 1 : 0)}/2`}
+            label="Assessment path"
+            caption={`${submitted.length} submitted assessment${submitted.length === 1 ? '' : 's'}`}
+            size={92}
+          />
+          {programmeTotals.total > 0 ? (
+            <CircularProgress
+              percent={programmePercent}
+              value={`${programmeTotals.completed}/${programmeTotals.total}`}
+              tone="success"
+              label="Programme activities"
+              caption="Across every programme on record"
+              size={92}
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line px-3 py-4 text-center">
+              <p className="text-[12.5px] font-medium text-ink">No programme yet</p>
+              <p className="mt-1 text-[11px] leading-snug text-muted">No activities have been assigned, so there is nothing to measure.</p>
+            </div>
+          )}
+          {latestSubmitted?.topStrand ? (
+            <CircularProgress
+              percent={latestSubmitted.topStrand.score}
+              tone="accent"
+              label="Latest alignment"
+              caption={`${latestSubmitted.topStrand.code} on the 0–100 alignment index`}
+              size={92}
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line px-3 py-4 text-center">
+              <p className="text-[12.5px] font-medium text-ink">No alignment score</p>
+              <p className="mt-1 text-[11px] leading-snug text-muted">Appears after a submitted assessment.</p>
+            </div>
+          )}
+        </div>
+      </Card>
 
       <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.4fr]">
         <Card className="p-5">

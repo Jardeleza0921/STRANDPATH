@@ -832,7 +832,9 @@ function adminOverview(db: LocalDatabase): unknown {
       completedActivities: activities.filter((activity) => activity.status === 'completed').length,
       openTickets: tickets.filter((ticket) => ticket.status === 'open' || ticket.status === 'in_review').length,
       assessmentCompletionRate: students.length ? Math.round((preUsers.size / students.length) * 100) : 0,
-      selectionRate: students.length ? Math.round((selections / students.length) * 100) : 0,
+      // Same denominator as the server route: students who completed a
+      // pre-assessment, not every registered account.
+      selectionRate: preUsers.size ? Math.round((selections / preUsers.size) * 100) : 0,
       verifiedStudents: students.filter((student) => Boolean(student.verifiedAt)).length,
       unverifiedStudents: students.filter((student) => !student.verifiedAt).length,
       suspendedStudents: students.filter((student) => student.status === 'suspended').length,
@@ -969,6 +971,67 @@ function adminAnalytics(db: LocalDatabase): unknown {
   }
   const programs = db.programs;
   const activities = programs.flatMap((program) => program.activities);
+
+  // Latest submitted attempt per student, used for the aggregate dimension
+  // averages and the baseline/follow-up comparison. Nothing is extrapolated.
+  const latestPreByUser = new Map<number, LocalAssessmentRecord>();
+  for (const row of pre) {
+    if (!row.result) continue;
+    const current = latestPreByUser.get(row.userId);
+    if (!current || (row.submittedAt ?? '') > (current.submittedAt ?? '')) latestPreByUser.set(row.userId, row);
+  }
+  const latestPostByUser = new Map<number, LocalAssessmentRecord>();
+  for (const row of post) {
+    if (!row.result) continue;
+    const current = latestPostByUser.get(row.userId);
+    if (!current || (row.submittedAt ?? '') > (current.submittedAt ?? '')) latestPostByUser.set(row.userId, row);
+  }
+
+  const categoryTotals = new Map<string, { label: string; sum: number; n: number }>();
+  for (const row of latestPreByUser.values()) {
+    for (const category of row.result?.categoryScores ?? []) {
+      const entry = categoryTotals.get(category.key) ?? { label: category.label, sum: 0, n: 0 };
+      entry.sum += category.percent;
+      entry.n += 1;
+      categoryTotals.set(category.key, entry);
+    }
+  }
+  const categoryAverages = [...categoryTotals.entries()].map(([key, entry]) => ({
+    key,
+    label: entry.label,
+    percent: entry.n ? Math.round((entry.sum / entry.n) * 10) / 10 : 0
+  }));
+
+  const comparisonTotals = new Map<string, { label: string; before: number; after: number; n: number }>();
+  for (const [userId, postRow] of latestPostByUser) {
+    const preRow = latestPreByUser.get(userId);
+    if (!preRow?.result || !postRow.result) continue;
+    const before = new Map(preRow.result.categoryScores.map((category) => [category.key, category.percent]));
+    for (const category of postRow.result.categoryScores) {
+      const prior = before.get(category.key);
+      if (prior === undefined) continue;
+      const entry = comparisonTotals.get(category.key) ?? { label: category.label, before: 0, after: 0, n: 0 };
+      entry.before += prior;
+      entry.after += category.percent;
+      entry.n += 1;
+      comparisonTotals.set(category.key, entry);
+    }
+  }
+  const postComparison = [...comparisonTotals.entries()].map(([key, entry]) => ({
+    key,
+    label: entry.label,
+    before: Math.round((entry.before / entry.n) * 10) / 10,
+    after: Math.round((entry.after / entry.n) * 10) / 10,
+    delta: Math.round(((entry.after - entry.before) / entry.n) * 10) / 10
+  }));
+
+  const withProgram = new Set(programs.map((program) => program.userId)).size;
+  const activePractice = new Set(
+    programs
+      .filter((program) => program.activities.some((activity) => activity.status === 'completed'))
+      .map((program) => program.userId)
+  ).size;
+
   const statusCounts = (values: string[]) => {
     const counts: Record<string, number> = {};
     for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
@@ -987,8 +1050,16 @@ function adminAnalytics(db: LocalDatabase): unknown {
       ? Math.round((activities.filter((activity) => activity.status === 'completed').length / activities.length) * 100)
       : 0,
     reassessmentRate: preUsers.size
-      ? Math.round((post.filter((row) => preUsers.has(row.userId)).length / preUsers.size) * 100)
-      : 0
+      ? Math.round(([...latestPostByUser.keys()].filter((id) => preUsers.has(id)).length / preUsers.size) * 100)
+      : 0,
+    categoryAverages,
+    postComparison,
+    engagement: {
+      assessed: latestPreByUser.size,
+      reassessed: [...latestPostByUser.keys()].filter((id) => latestPreByUser.has(id)).length,
+      withProgram,
+      activePractice
+    }
   };
 }
 

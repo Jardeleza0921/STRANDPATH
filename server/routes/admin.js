@@ -262,6 +262,76 @@ export function registerAdminRoutes(router, deps) {
     const tasks = Number(get(db, 'SELECT COUNT(*) AS n FROM program_activities')?.n ?? 0);
     const tasksDone = Number(get(db, 'SELECT COUNT(*) AS n FROM program_activities WHERE status = \'completed\'')?.n ?? 0);
 
+    // Aggregate dimension averages across each student's latest pre-assessment.
+    const categoryTotals = new Map();
+    for (const row of latest) {
+      const result = parseJson(row.result, {});
+      for (const category of result.categoryScores ?? []) {
+        const entry = categoryTotals.get(category.key) ?? { label: category.label, sum: 0, n: 0 };
+        entry.sum += Number(category.percent ?? 0);
+        entry.n += 1;
+        categoryTotals.set(category.key, entry);
+      }
+    }
+    const categoryAverages = [...categoryTotals.entries()].map(([key, entry]) => ({
+      key,
+      label: entry.label,
+      percent: entry.n ? Math.round((entry.sum / entry.n) * 10) / 10 : 0
+    }));
+
+    // Baseline versus follow-up, paired per student using the latest of each.
+    const latestPost = all(
+      db,
+      `SELECT a.* FROM assessments a
+       JOIN (SELECT user_id, MAX(submitted_at) AS latest FROM assessments WHERE status='submitted' AND type='post' GROUP BY user_id) m
+         ON m.user_id = a.user_id AND m.latest = a.submitted_at
+       WHERE a.type = 'post'`
+    );
+    const preByUser = new Map(latest.map((row) => [row.user_id, row]));
+    const comparisonTotals = new Map();
+    for (const postRow of latestPost) {
+      const preRow = preByUser.get(postRow.user_id);
+      if (!preRow) continue;
+      const before = new Map(
+        (parseJson(preRow.result, {}).categoryScores ?? []).map((category) => [category.key, Number(category.percent ?? 0)])
+      );
+      for (const category of parseJson(postRow.result, {}).categoryScores ?? []) {
+        if (!before.has(category.key)) continue;
+        const entry = comparisonTotals.get(category.key) ?? { label: category.label, before: 0, after: 0, n: 0 };
+        entry.before += before.get(category.key);
+        entry.after += Number(category.percent ?? 0);
+        entry.n += 1;
+        comparisonTotals.set(category.key, entry);
+      }
+    }
+    const postComparison = [...comparisonTotals.entries()].map(([key, entry]) => ({
+      key,
+      label: entry.label,
+      before: Math.round((entry.before / entry.n) * 10) / 10,
+      after: Math.round((entry.after / entry.n) * 10) / 10,
+      delta: Math.round(((entry.after - entry.before) / entry.n) * 10) / 10
+    }));
+
+    const assessed = Number(
+      get(db, "SELECT COUNT(DISTINCT user_id) AS n FROM assessments WHERE status='submitted' AND type='pre'")?.n ?? 0
+    );
+    const reassessed = Number(
+      get(
+        db,
+        `SELECT COUNT(DISTINCT a.user_id) AS n FROM assessments a
+         WHERE a.status='submitted' AND a.type='post'
+           AND EXISTS (SELECT 1 FROM assessments p WHERE p.user_id = a.user_id AND p.status='submitted' AND p.type='pre')`
+      )?.n ?? 0
+    );
+    const withProgram = Number(get(db, 'SELECT COUNT(DISTINCT user_id) AS n FROM programs')?.n ?? 0);
+    const activePractice = Number(
+      get(
+        db,
+        `SELECT COUNT(DISTINCT p.user_id) AS n FROM programs p
+         JOIN program_activities pa ON pa.program_id = p.id WHERE pa.status='completed'`
+      )?.n ?? 0
+    );
+
     return {
       body: {
         students,
@@ -272,7 +342,10 @@ export function registerAdminRoutes(router, deps) {
         programs,
         activities,
         activityCompletionRate: tasks ? Math.round((tasksDone / tasks) * 100) : 0,
-        reassessmentRate: preCount ? Math.round((postCount / preCount) * 100) : 0
+        reassessmentRate: preCount ? Math.round((postCount / preCount) * 100) : 0,
+        categoryAverages,
+        postComparison,
+        engagement: { assessed, reassessed, withProgram, activePractice }
       }
     };
   }, ADMIN);

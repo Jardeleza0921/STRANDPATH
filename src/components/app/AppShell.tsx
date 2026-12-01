@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3Icon,
   BookOpenIcon,
@@ -27,6 +27,8 @@ import { Logo } from '../ui/Logo';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
+import { SignOutDialog } from '../ui/SignOutDialog';
+import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
 
 // Grouped so the sidebar never becomes a flat list of twelve unrelated links.
 // Every entry is an existing route; nothing was renamed into a new behaviour.
@@ -94,9 +96,9 @@ const groups: PortalNavGroup[] = [
 
 export function AppShell() {
   const { pathname } = useLocation();
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -109,8 +111,7 @@ export function AppShell() {
   // into the drawer. Focus returns to the single menu button on close.
   useEffect(() => {
     if (!open) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
@@ -120,7 +121,7 @@ export function AppShell() {
     document.addEventListener('keydown', onKeyDown);
     panelRef.current?.focus();
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockBodyScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
@@ -159,10 +160,9 @@ export function AppShell() {
         )}
         <button
           type="button"
-          onClick={async () => {
+          onClick={() => {
             close();
-            await logout();
-            navigate('/login');
+            setSignOutOpen(true);
           }}
           className="sp-nav-item w-full text-left"
         >
@@ -260,6 +260,8 @@ export function AppShell() {
           </div>
         </main>
       </div>
+
+      <SignOutDialog open={signOutOpen} onClose={() => setSignOutOpen(false)} />
     </div>
   );
 }

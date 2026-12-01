@@ -6,6 +6,8 @@ import { Comparison, Programme } from '../../types/api';
 import { ComparisonBlock } from '../../components/app/Comparison';
 import { Button } from '../../components/ui/Button';
 import { Card, Chip, EmptyState, ErrorState, LoadingBlock, PageHeader, ScoreBar, Stat } from '../../components/ui/Primitives';
+import { CircularProgress } from '../../components/ui/CircularProgress';
+import { TrendChart } from '../../components/ui/Charts';
 
 interface ProgressData {
   series: {
@@ -52,6 +54,24 @@ export function Progress() {
   const latest = [...data.series].reverse()[0];
   const latestComparison = data.comparisons[data.comparisons.length - 1]?.comparison;
 
+  // All four values come from records already returned by /progress: the two
+  // assessment stages, the activities attached to real programmes, the latest
+  // alignment index and the mean of the latest dimension percentages.
+  const stagePercent = (data.summary.preAssessments > 0 ? 50 : 0) + (data.summary.postAssessments > 0 ? 50 : 0);
+  const activityTotals = data.programs.reduce(
+    (acc, program) => ({ total: acc.total + program.progress.total, completed: acc.completed + program.progress.completed }),
+    { total: 0, completed: 0 }
+  );
+  const activityPercent = activityTotals.total ? Math.round((activityTotals.completed / activityTotals.total) * 100) : 0;
+  const averageDimension = latest?.categories.length
+    ? Math.round(latest.categories.reduce((sum, category) => sum + category.percent, 0) / latest.categories.length)
+    : 0;
+  const trendSeries = (latest?.categories ?? []).map((category) => ({ key: category.key, label: category.label }));
+  const trendPoints = data.series.map((entry) => ({
+    label: `${entry.type === 'post' ? 'Post' : 'Pre'} · ${formatDate(entry.submittedAt)}`,
+    values: Object.fromEntries(entry.categories.map((category) => [category.key, category.percent]))
+  }));
+
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <PageHeader
@@ -79,6 +99,43 @@ export function Progress() {
         </div>
       ) : (
         <>
+          <Card className="mt-6 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Progress at a glance</h2>
+              <p className="text-[12px] text-muted">Each ring uses recorded work only.</p>
+            </div>
+            <div className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              <CircularProgress
+                percent={stagePercent}
+                value={`${(data.summary.preAssessments > 0 ? 1 : 0) + (data.summary.postAssessments > 0 ? 1 : 0)}/2`}
+                label="Assessment path"
+                caption={`${data.summary.preAssessments} pre · ${data.summary.postAssessments} post`}
+              />
+              <CircularProgress
+                percent={activityPercent}
+                value={`${activityTotals.completed}/${activityTotals.total}`}
+                tone="success"
+                label="Programme activities"
+                caption={activityTotals.total ? 'Across every programme in your record' : 'No activities assigned yet'}
+              />
+              <CircularProgress
+                percent={latest?.topStrand?.score ?? 0}
+                tone="accent"
+                label="Latest alignment"
+                caption={
+                  latest?.topStrand
+                    ? `${latest.topStrand.code} on the 0–100 alignment index`
+                    : 'No strand score recorded'
+                }
+              />
+              <CircularProgress
+                percent={averageDimension}
+                label="Average dimension"
+                caption="Mean of every dimension in your latest attempt"
+              />
+            </div>
+          </Card>
+
           <Card className="mt-6 p-6">
             <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Latest dimension profile</h2>
             <p className="mt-1 text-[12.5px] text-muted">
@@ -95,6 +152,18 @@ export function Progress() {
                 </li>
               ))}
             </ul>
+          </Card>
+
+          <Card className="mt-6 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-ink">Dimension trend</h2>
+              <p className="text-[12px] text-muted">Percent per dimension, one line per assessment attempt.</p>
+            </div>
+            <TrendChart series={trendSeries} points={trendPoints} />
+            <p className="mt-3 text-[11.5px] leading-relaxed text-faint">
+              Changes between attempts describe how your answers changed. They do not prove that an activity caused the
+              change.
+            </p>
           </Card>
 
           {latestComparison ? (

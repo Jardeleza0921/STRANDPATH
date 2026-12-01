@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRightIcon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { GuidanceNote } from '../components/ui/GuidanceNote';
+import { SystemInfo } from '../components/site/SystemInfo';
 import { steps } from '../data/steps';
 
 export function HowItWorks() {
@@ -74,6 +75,24 @@ export function HowItWorks() {
               </div>
             )}
           </dl>
+        </div>
+      </section>
+
+      <section className="border-b border-line bg-surface">
+        <div className="mx-auto max-w-content px-6 py-20">
+          <div className="max-w-2xl">
+            <p className="sp-eyebrow">System information</p>
+            <h2 className="mt-2.5 text-[30px] font-semibold leading-tight tracking-[-0.025em] text-ink">
+              Validation, algorithm and assessment — in plain language.
+            </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-muted">
+              Three short explanations of how STRANDPATH checks answers, turns them into strand matches, and reports
+              the result. Open a card to read the detail.
+            </p>
+          </div>
+          <div className="mt-6">
+            <SystemInfo />
+          </div>
         </div>
       </section>
 
