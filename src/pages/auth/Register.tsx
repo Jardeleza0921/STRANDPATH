@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRightIcon, MailCheckIcon } from 'lucide-react';
+import { ArrowRightIcon, Loader2Icon, MailCheckIcon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Alert, Field, Select, TextInput } from '../../components/ui/Primitives';
 import { Button } from '../../components/ui/Button';
@@ -133,8 +133,14 @@ export function Register() {
       description="No right answers, and nothing is timed. You can pause at any question and come back later."
       wide
     >
-      <h2 className="font-display text-[24px] font-bold text-ink">Create your student account</h2>
-      <form onSubmit={submit} className="mt-4 space-y-4">
+      <header className="border-b border-line pb-5">
+        <h2 className="font-display text-[24px] font-bold leading-tight text-ink">Create your student account</h2>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+          It takes a minute, and you can start the assessment straight away.
+        </p>
+      </header>
+
+      <form onSubmit={submit} className="mt-5 space-y-4">
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Full name" htmlFor="name" required>
@@ -189,7 +195,7 @@ export function Register() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Current grade" htmlFor="grade" required hint="STRANDPATH supports Grade 6 to Grade 9.">
+          <Field label="Current grade" htmlFor="grade" required>
             <Select
               id="grade"
               required
@@ -205,6 +211,7 @@ export function Register() {
               <option>Grade 8</option>
               <option>Grade 9</option>
             </Select>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">STRANDPATH supports Grade 6 to Grade 9.</p>
           </Field>
           <Field label="School" htmlFor="school">
             <TextInput
@@ -262,8 +269,17 @@ export function Register() {
           size="lg"
           disabled={busy || !form.consent || !form.gradeLevel || !gradeConfirmed || form.password !== form.confirmPassword}
         >
-          {busy ? 'Creating account…' : 'Create account'}
-          {!busy && <ArrowRightIcon className="h-4 w-4" aria-hidden />}
+          {busy ? (
+            <>
+              <Loader2Icon className="h-4 w-4 animate-spin" aria-hidden />
+              Creating account…
+            </>
+          ) : (
+            <>
+              Create account
+              <ArrowRightIcon className="h-4 w-4" aria-hidden />
+            </>
+          )}
         </Button>
 
         {!isStaticMode() && (
@@ -278,7 +294,7 @@ export function Register() {
         )}
       </form>
 
-      <p className="mt-5 border-t border-line pt-4 text-[13px] text-muted">
+      <p className="mt-6 border-t border-line pt-5 text-[13px] text-muted">
         Already registered?{' '}
         <Link to="/login" className="font-medium text-brand hover:text-brand-dark">
           Sign in

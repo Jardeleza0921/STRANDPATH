@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRightIcon } from 'lucide-react';
+import { ArrowRightIcon, Loader2Icon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Alert, Field, TextInput } from '../../components/ui/Primitives';
 import { Button } from '../../components/ui/Button';
@@ -74,21 +74,25 @@ export function Login() {
       title="Pick up where you left off."
       description="Sign in to continue your assessment, pathway or plan where you stopped. In this browser build your records stay on this device and are not sent to a school database."
     >
-      <h2 className="font-display text-[24px] font-bold text-ink">Sign in</h2>
-      <p className="mt-1 text-[13px] text-muted">
-        {isStaticMode()
-          ? 'Sign in to the local account saved in this browser. Nothing is sent to a server.'
-          : 'Students and school staff use the same sign-in form.'}
-      </p>
+      <header className="border-b border-line pb-5">
+        <h2 className="font-display text-[24px] font-bold leading-tight text-ink">Sign in to STRANDPATH</h2>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+          {isStaticMode()
+            ? 'Sign in to the local account saved in this browser. Nothing is sent to a server.'
+            : 'Students and school staff use the same sign-in form.'}
+        </p>
+      </header>
 
-      <div className="mt-4 space-y-3">
-        {oauthError && <Alert tone="danger">{OAUTH_MESSAGES[oauthError] ?? 'Google sign-in could not be completed.'}</Alert>}
-        {resetDone && <Alert tone="success">Your password was reset. Sign in with your new password.</Alert>}
-        {location.state?.message && <Alert tone="success">{location.state.message}</Alert>}
-        {error && <Alert tone="danger">{error}</Alert>}
-      </div>
+      {(oauthError || resetDone || location.state?.message || error) && (
+        <div className="mt-5 space-y-3">
+          {oauthError && <Alert tone="danger">{OAUTH_MESSAGES[oauthError] ?? 'Google sign-in could not be completed.'}</Alert>}
+          {resetDone && <Alert tone="success">Your password was reset. Sign in with your new password.</Alert>}
+          {location.state?.message && <Alert tone="success">{location.state.message}</Alert>}
+          {error && <Alert tone="danger">{error}</Alert>}
+        </div>
+      )}
 
-      <form onSubmit={submit} className="mt-4 space-y-4">
+      <form onSubmit={submit} className="mt-5 space-y-4">
         <Field label="Email address" htmlFor="email" required>
           <TextInput
             id="email"
@@ -131,8 +135,17 @@ export function Login() {
         </label>
 
         <Button type="submit" full size="lg" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-          {!busy && <ArrowRightIcon className="h-4 w-4" aria-hidden />}
+          {busy ? (
+            <>
+              <Loader2Icon className="h-4 w-4 animate-spin" aria-hidden />
+              Signing in…
+            </>
+          ) : (
+            <>
+              Sign in
+              <ArrowRightIcon className="h-4 w-4" aria-hidden />
+            </>
+          )}
         </Button>
       </form>
 
@@ -148,7 +161,7 @@ export function Login() {
         </>
       )}
 
-      <p className="mt-5 border-t border-line pt-4 text-[13px] text-muted">
+      <p className="mt-6 border-t border-line pt-5 text-[13px] text-muted">
         New to STRANDPATH?{' '}
         <Link to="/register" className="font-medium text-brand hover:text-brand-dark">
           Create a student account

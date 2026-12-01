@@ -33,7 +33,7 @@ export function PasswordInput({
         minLength={minLength}
         placeholder={placeholder}
         aria-describedby={ariaDescribedBy}
-        className="sp-input w-full rounded-md py-2.5 pl-3.5 pr-11 text-[14px] text-ink placeholder:text-faint"
+        className="sp-input w-full rounded-lg py-2.5 pl-3.5 pr-11 text-[14px] text-ink placeholder:text-faint"
       />
       <button
         type="button"
