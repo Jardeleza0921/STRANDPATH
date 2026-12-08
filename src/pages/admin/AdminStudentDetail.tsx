@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ChevronLeftIcon } from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
-import { AssessmentSummary, SupportTicket } from '../../types/api';
+import { AdminSubmissionRow, AssessmentSummary, SupportTicket } from '../../types/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '../../components/ui/Button';
 import { Alert, Card, Chip, ErrorState, LoadingBlock, PageHeader, ScoreBar, Select } from '../../components/ui/Primitives';
@@ -23,7 +23,25 @@ interface RecordData {
     consentAt: string | null;
   } | null;
   assessments: AssessmentSummary[];
-  programs: { id: number; name: string; status: string; strand: string; createdAt: string; progress: { total: number; completed: number; percent: number } }[];
+  programs: {
+    id: number;
+    name: string;
+    status: string;
+    strand: string;
+    createdAt: string;
+    progress: {
+      total: number;
+      completed: number;
+      percent: number;
+      awaitingReview: number;
+      needsRevision: number;
+      inProgress: number;
+      notStarted: number;
+      hasActivities: boolean;
+    };
+    activities: { id: number; title: string; status: string; submittedAt: string | null; reviewedAt: string | null }[];
+  }[];
+  submissions: AdminSubmissionRow[];
   tickets: SupportTicket[];
 }
 
@@ -69,8 +87,13 @@ export function AdminStudentDetail() {
     (b.submittedAt ?? '').localeCompare(a.submittedAt ?? '')
   )[0];
   const programmeTotals = data.programs.reduce(
-    (acc, program) => ({ total: acc.total + program.progress.total, completed: acc.completed + program.progress.completed }),
-    { total: 0, completed: 0 }
+    (acc, program) => ({
+      total: acc.total + program.progress.total,
+      completed: acc.completed + program.progress.completed,
+      awaitingReview: acc.awaitingReview + program.progress.awaitingReview,
+      needsRevision: acc.needsRevision + program.progress.needsRevision
+    }),
+    { total: 0, completed: 0, awaitingReview: 0, needsRevision: 0 }
   );
   const programmePercent = programmeTotals.total
     ? Math.round((programmeTotals.completed / programmeTotals.total) * 100)
@@ -128,12 +151,12 @@ export function AdminStudentDetail() {
             size={92}
           />
           {programmeTotals.total > 0 ? (
-            <CircularProgress
+                        <CircularProgress
               percent={programmePercent}
               value={`${programmeTotals.completed}/${programmeTotals.total}`}
               tone="success"
-              label="Programme activities"
-              caption="Across every programme on record"
+              label="Approved activities"
+              caption={`${programmeTotals.awaitingReview} awaiting review · ${programmeTotals.needsRevision} returned`}
               size={92}
             />
           ) : (
@@ -218,9 +241,48 @@ export function AdminStudentDetail() {
                   <li key={program.id}>
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="text-[13px] text-ink">{program.name}</p>
-                      <span className="text-[11.5px] text-muted">{program.status} · {program.progress.completed}/{program.progress.total}</span>
+                      <span className="text-[11.5px] text-muted">
+                        {program.status} · {program.progress.completed}/{program.progress.total} approved
+                      </span>
                     </div>
                     <div className="mt-1"><ScoreBar percent={program.progress.percent} tone="success" label="Programme progress" /></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-ink">Programme submissions</h2>
+              <Link to="/admin/reviews" className="text-[12px] font-medium text-brand hover:text-brand-dark">
+                Open review queue
+              </Link>
+            </div>
+            {data.submissions.length === 0 ? (
+              <p className="mt-2 text-[13px] text-muted">No submitted work yet.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-line">
+                {data.submissions.map((submission) => (
+                  <li key={submission.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] text-ink">{submission.activity.title}</p>
+                      <p className="mt-0.5 text-[11.5px] text-muted">
+                        {submission.activity.strandCode} · attempt {submission.revision || 1}
+                        {submission.submittedAt ? ` · ${formatDate(submission.submittedAt)}` : ''}
+                      </p>
+                    </div>
+                    <Chip
+                      tone={
+                        submission.status === 'approved'
+                          ? 'success'
+                          : submission.status === 'needs_revision'
+                            ? 'warn'
+                            : 'accent'
+                      }
+                    >
+                      {submission.status.replace(/_/g, ' ')}
+                    </Chip>
                   </li>
                 ))}
               </ul>

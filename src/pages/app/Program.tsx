@@ -1,8 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRightIcon, SparklesIcon } from 'lucide-react';
+import {
+  ArrowRightIcon,
+  CheckCircle2Icon,
+  CircleIcon,
+  ClockIcon,
+  FileTextIcon,
+  MessageSquareWarningIcon,
+  SparklesIcon
+} from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
-import { DashboardData, Programme } from '../../types/api';
+import { STATIC_STORAGE_NOTICE, isStaticMode } from '../../lib/mode';
+import { DashboardData, Programme, ProgrammeActivity } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import {
   Alert,
@@ -14,6 +23,71 @@ import {
   PageHeader,
   ScoreBar
 } from '../../components/ui/Primitives';
+import { CircularProgress } from '../../components/ui/CircularProgress';
+import { activityStatusMeta } from '../../lib/programUi';
+
+function ActivityRow({ activity }: { activity: ProgrammeActivity }) {
+  const meta = activityStatusMeta[activity.status];
+  return (
+    <Card className="sp-card-interactive overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11.5px] font-semibold tabular-nums text-faint">
+              {String(activity.sequence).padStart(2, '0')}
+            </span>
+            <Chip tone={meta.tone}>{meta.label}</Chip>
+            <span className="text-[11.5px] text-muted">{activity.targetCategoryLabel}</span>
+            <span className="text-[11.5px] text-faint">{activity.minutes} min</span>
+          </div>
+          <h3 className="mt-1.5 text-[15.5px] font-semibold text-ink">{activity.title}</h3>
+          <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{activity.instructions}</p>
+          {activity.submission?.feedback && activity.status === 'needs_revision' && (
+            <p className="mt-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[12px] leading-relaxed text-warn">
+              <span className="font-semibold">Reviewer:</span> {activity.submission.feedback}
+            </p>
+          )}
+          <p className="mt-1.5 text-[11.5px] text-faint">
+            {activity.submission?.submittedAt
+              ? `Submitted ${formatDate(activity.submission.submittedAt, true)}`
+              : activity.status === 'not_started'
+                ? 'Not submitted yet'
+                : 'Draft saved'}
+            {activity.submission?.attachment ? ` · ${activity.submission.attachment.name}` : ''}
+          </p>
+        </div>
+        <Button to={`/app/program/activities/${activity.id}`} variant="secondary" size="sm">
+          {activity.status === 'not_started' ? 'Open activity' : activity.status === 'completed' ? 'Review' : 'Continue'}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function StatusGroup({
+  title,
+  description,
+  activities
+}: {
+  title: string;
+  description: string;
+  activities: ProgrammeActivity[];
+}) {
+  if (!activities.length) return null;
+  return (
+    <section className="mt-6">
+      <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
+        {title} <span className="text-[13px] font-normal tabular-nums text-muted">({activities.length})</span>
+      </h2>
+      <p className="mt-0.5 text-[12.5px] text-muted">{description}</p>
+      <div className="mt-3 space-y-2.5">
+        {activities.map((activity) => (
+          <ActivityRow key={activity.id} activity={activity} />
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function Program() {
   const [program, setProgram] = useState<Programme | null>(null);
@@ -23,19 +97,21 @@ export function Program() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = () => {
+  const load = useCallback(() => {
     setLoading(true);
     setError(null);
-    Promise.all([api.get<{ program: Programme | null }>('/programs/current'), api.get<DashboardData>('/dashboard')])
+    return Promise.all([api.get<{ program: Programme | null }>('/programs/current'), api.get<DashboardData>('/dashboard')])
       .then(([p, d]) => {
         setProgram(p.program);
         setDashboard(d);
       })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
-  };
+  }, []);
 
-  useEffect(load, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const generate = async () => {
     setBusy(true);
@@ -43,6 +119,7 @@ export function Program() {
     try {
       const data = await api.post<{ program: Programme }>('/programs/generate', {});
       setProgram(data.program);
+      setDashboard(await api.get<DashboardData>('/dashboard'));
     } catch (err) {
       setActionError(errorMessage(err));
     } finally {
@@ -50,50 +127,71 @@ export function Program() {
     }
   };
 
-  if (error) return <div className="px-4 py-10 sm:px-8"><ErrorState message={error} onRetry={load} /></div>;
-  if (loading || !dashboard) return <LoadingBlock label="Loading your programme…" />;
+  if (error) {
+    return (
+      <div className="px-4 py-10 sm:px-8">
+        <ErrorState message={error} onRetry={load} />
+      </div>
+    );
+  }
+  if (loading || !dashboard) return <LoadingBlock label="Loading your improvement programme…" />;
 
-  const next = program?.activities.find((a) => a.status !== 'completed');
+  const strand = dashboard.selectedStrand;
+  const progress = program?.progress;
+  const activities = program?.activities ?? [];
+  const group = (statuses: string[]) => activities.filter((activity) => statuses.includes(activity.status));
+
+  const strandLabel = strand ? strand.toUpperCase() : null;
 
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <PageHeader
-        eyebrow="Your plan"
-        title={program ? program.name : 'My Improvement Plan'}
+        eyebrow="Strand assistance"
+        title="Improvement Program"
         description={
           program
-            ? program.goal
-            : 'Develop the skills your chosen strand needs through short lessons, practice activities and knowledge checks. The plan starts at your current level, not at the beginning of the list.'
+            ? `Practice built for ${strandLabel ?? program.strandSlug.toUpperCase()}, sequenced from your latest assessment. Work is submitted for review and counts only when a reviewer approves it.`
+            : 'A working programme of strand-specific activities: read the instructions, submit your work, and receive a review decision.'
         }
         actions={
           <>
-            <Button to="/app/development" variant="secondary" size="sm">Development journey</Button>
-            {program && <Button to="/app/progress" variant="secondary" size="sm">Progress</Button>}
+            <Button to="/app/development" variant="secondary" size="sm">
+              Development journey
+            </Button>
+            {program && (
+              <Button to="/app/progress" variant="secondary" size="sm">
+                Progress
+              </Button>
+            )}
           </>
         }
       />
 
-      {actionError && <div className="mt-4"><Alert tone="danger">{actionError}</Alert></div>}
+      {actionError && (
+        <div className="mt-4">
+          <Alert tone="danger">{actionError}</Alert>
+        </div>
+      )}
 
       {!program ? (
         <div className="mt-6">
-          {dashboard.selectedStrand ? (
+          {strand ? (
             <Card className="p-6">
               <div className="flex items-start gap-3">
                 <SparklesIcon className="mt-0.5 h-5 w-5 text-brand" aria-hidden />
                 <div>
                   <h2 className="text-[16px] font-semibold text-ink">
-                    Generate a programme for {dashboard.selectedStrand.toUpperCase()}
+                    Generate your {strandLabel} programme
                   </h2>
                   <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                    STRANDPATH will use your latest pre-assessment to choose up to three dimensions, then select
-                    activities that develop them in a sequence, starting at your current evidence. You can repeat,
-                    skip or request alternatives at any point.
+                    STRANDPATH will read your latest pre-assessment, choose up to three dimensions that matter for{' '}
+                    {strandLabel}, and pick activities written for that strand. If no activities exist for the strand,
+                    the programme says so instead of inventing work.
                   </p>
                   <ul className="mt-3 space-y-1 text-[12.5px] text-muted">
-                    <li>• Activities are drawn from your school's activity library, not generated randomly.</li>
-                    <li>• Completion is recorded from your own reflection, with optional knowledge checks.</li>
-                    <li>• A follow-up assessment is recommended after about four weeks, not required.</li>
+                    <li>• Every activity is tied to {strandLabel} and a dimension it develops.</li>
+                    <li>• You save drafts and submit when ready; nothing counts as complete until it is approved.</li>
+                    <li>• A reviewer can return work with feedback, and you can revise and resubmit.</li>
                   </ul>
                   <div className="mt-4">
                     <Button onClick={generate} disabled={busy}>
@@ -108,7 +206,7 @@ export function Program() {
             <EmptyState
               icon={SparklesIcon}
               title="Choose a strand first"
-              description="Programmes are built around the strand you choose. Review your results and select one — you can change it later."
+              description="Programmes are built around the strand you choose. Review your results and select one — you can change it later and your earlier work stays on record."
               action={
                 <Button to={dashboard.assessment.latestPre ? '/app/results' : '/app/assessment'}>
                   {dashboard.assessment.latestPre ? 'Review results' : 'Take the assessment'}
@@ -119,107 +217,163 @@ export function Program() {
         </div>
       ) : (
         <>
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
-            <Card className="px-5 py-4">
-              <p className="text-[11.5px] uppercase tracking-[0.05em] text-faint">Status</p>
-              <p className="mt-1 text-[15px] font-semibold capitalize text-ink">{program.status}</p>
-              <p className="mt-0.5 text-[11.5px] text-muted">Started {formatDate(program.createdAt)}</p>
-            </Card>
-            <Card className="px-5 py-4">
-              <p className="text-[11.5px] uppercase tracking-[0.05em] text-faint">Activities</p>
-              <p className="mt-1 text-[15px] font-semibold text-ink">
-                {program.progress.completed} of {program.progress.total} complete
-              </p>
-              <div className="mt-2"><ScoreBar percent={program.progress.percent} tone="success" label="Programme progress" /></div>
-            </Card>
-            <Card className="px-5 py-4">
-              <p className="text-[11.5px] uppercase tracking-[0.05em] text-faint">Recommended follow-up</p>
-              <p className="mt-1 text-[15px] font-semibold text-ink">After {program.reassessmentAfterDays} days</p>
-              <Link to="/app/post-assessment" className="mt-1 inline-block text-[12px] font-medium text-brand hover:text-brand-dark">
-                About the post-assessment
-              </Link>
-            </Card>
-          </div>
+          <Card className="mt-5 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chip tone="brand">Strand: {strandLabel ?? program.strandSlug.toUpperCase()}</Chip>
+                  <Chip tone={program.status === 'completed' ? 'success' : 'neutral'}>
+                    Programme {program.status}
+                  </Chip>
+                </div>
+                <h2 className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-ink">{program.name}</h2>
+                <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted">{program.goal}</p>
+                <p className="mt-2 text-[11.5px] text-faint">
+                  Started {formatDate(program.createdAt)} · follow-up assessment recommended after{' '}
+                  {program.reassessmentAfterDays} days
+                </p>
+                {program.targetCategories.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {program.targetCategories.map((category) => (
+                      <Chip key={category.key}>{category.label}</Chip>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-4">
+                <CircularProgress
+                  percent={progress?.percent ?? 0}
+                  value={`${progress?.completed ?? 0}/${progress?.total ?? 0}`}
+                  label="Approved activities"
+                  caption={progress?.hasActivities ? `${progress.percent}% approved` : 'No activities yet'}
+                  tone="success"
+                  size={104}
+                />
+              </div>
+            </div>
 
-          <Card className="mt-5 p-5">
-            <h2 className="text-[14px] font-semibold text-ink">Target areas</h2>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              {program.targetCategories.map((category) => (
-                <div key={category.key} className="rounded-md bg-canvas p-3.5">
-                  <p className="text-[13px] font-medium text-ink">{category.label}</p>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{category.description}</p>
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: 'Awaiting review', value: progress?.awaitingReview ?? 0 },
+                { label: 'In progress', value: progress?.inProgress ?? 0 },
+                { label: 'Needs revision', value: progress?.needsRevision ?? 0 },
+                { label: 'Not started', value: progress?.notStarted ?? 0 }
+              ].map((item) => (
+                <div key={item.label} className="rounded-md border border-line bg-canvas px-3.5 py-3">
+                  <p className="text-[20px] font-semibold tabular-nums leading-none text-ink">{item.value}</p>
+                  <p className="mt-1 text-[11.5px] text-muted">{item.label}</p>
                 </div>
               ))}
             </div>
+
+            <div className="mt-4">
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-muted">
+                <span>Approved work counts toward your programme</span>
+                <span className="tabular-nums">
+                  {progress?.completed ?? 0} of {progress?.total ?? 0} approved
+                </span>
+              </div>
+              <div className="mt-1.5">
+                <ScoreBar percent={progress?.percent ?? 0} tone="success" label="Approved programme activities" />
+              </div>
+            </div>
           </Card>
 
-          {next && (
+          {activities.length === 0 ? (
             <div className="mt-5">
-              <Alert tone="info" title="Next activity">
-                {next.title}. <Link to={`/app/program/activities/${next.id}`} className="font-semibold underline">Open it</Link>.
-              </Alert>
+              <EmptyState
+                icon={FileTextIcon}
+                title="This programme has no activities"
+                description="No activities are attached to this programme, so there is no progress to report. Generate a new programme or ask your guidance office for help."
+              />
             </div>
+          ) : (
+            <>
+              <StatusGroup
+                title="Needs revision"
+                description="A reviewer asked for changes. Open the activity to read the feedback and resubmit."
+                activities={group(['needs_revision'])}
+              />
+              <StatusGroup
+                title="Awaiting review"
+                description="Submitted work stays here until a reviewer approves it or returns it."
+                activities={group(['submitted', 'under_review'])}
+              />
+              <StatusGroup
+                title="In progress"
+                description="Saved drafts. They do not count as complete."
+                activities={group(['in_progress'])}
+              />
+              <StatusGroup
+                title="Not started"
+                description="Activities you have not opened yet."
+                activities={group(['not_started'])}
+              />
+              <StatusGroup
+                title="Approved"
+                description="Work a reviewer approved. Only these count toward progress."
+                activities={group(['completed'])}
+              />
+            </>
           )}
-
-          <section className="mt-6">
-            <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-ink">Activity sequence</h2>
-            <ol className="mt-4 space-y-3">
-              {program.activities.map((activity) => (
-                <li key={activity.id}>
-                  <Card className="p-4 sm:p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[12px] font-semibold tabular-nums text-faint">
-                            {String(activity.sequence).padStart(2, '0')}
-                          </span>
-                          <Chip tone={activity.status === 'completed' ? 'success' : activity.status === 'in_progress' ? 'brand' : 'neutral'}>
-                            {activity.status === 'completed' ? 'Completed' : activity.status === 'in_progress' ? 'In progress' : 'Not started'}
-                          </Chip>
-                          <span className="text-[11.5px] text-muted">{activity.targetCategoryLabel}</span>
-                        </div>
-                        <h3 className="mt-1.5 text-[15.5px] font-semibold text-ink">{activity.title}</h3>
-                        <p className="mt-0.5 text-[12px] text-muted">
-                          {activity.tier === 'foundation'
-                            ? 'Foundation'
-                            : activity.targetCategory === 'persistence'
-                              ? 'Building Competence'
-                              : 'Developing'}
-                          {' · '}
-                          {activity.type}
-                        </p>
-                        {activity.status === 'completed' && activity.checkScore !== null && (
-                          <p className="mt-1.5 text-[12px] text-success">Knowledge check: {activity.checkScore}%</p>
-                        )}
-                      </div>
-                      <Button to={`/app/program/activities/${activity.id}`} variant="secondary" size="sm">
-                        {activity.status === 'completed' ? 'Review' : activity.status === 'in_progress' ? 'Continue' : 'Open activity'}
-                      </Button>
-                    </div>
-                  </Card>
-                </li>
-              ))}
-            </ol>
-          </section>
 
           {program.status === 'completed' && (
             <div className="mt-6">
               <Alert tone="success" title="Programme complete">
                 <span className="flex flex-wrap items-center gap-2">
-                  All activities are recorded as complete. A post-assessment compares your current answers with your
-                  baseline.{' '}
-                  <Button to="/app/post-assessment" size="sm">Take the post-assessment</Button>
+                  Every activity has been approved. A post-assessment compares your current answers with your
+                  baseline.
+                  <Button to="/app/post-assessment" size="sm">
+                    Take the post-assessment
+                  </Button>
                 </span>
               </Alert>
             </div>
           )}
 
-          <p className="mt-6 text-[12px] leading-relaxed text-faint">
-            Activities are suggestions for practice, not a curriculum. If an activity does not fit your situation, use
-            “Request an alternative” on its page and your guidance office can respond.
+          <p className="mt-6 flex flex-wrap items-center gap-2 text-[12px] leading-relaxed text-faint">
+            <MessageSquareWarningIcon className="h-3.5 w-3.5" aria-hidden />
+            If an activity does not fit your situation, use “Request an alternative” on its page. Changing strand
+            rebuilds the plan but never deletes your earlier submissions — see{' '}
+            <Link to="/app/results" className="font-medium text-brand hover:text-brand-dark">
+              your results
+            </Link>{' '}
+            to choose another strand.
           </p>
         </>
       )}
+
+      {!program && activities.length === 0 && strand && (
+        <p className="mt-4 flex items-center gap-1.5 text-[11.5px] text-faint">
+          <ClockIcon className="h-3.5 w-3.5" aria-hidden /> Nothing is marked complete until a reviewer approves it.
+        </p>
+      )}
+
+      {dashboard.program && !program && (
+        <div className="mt-4">
+          <Alert tone="info">
+            Your dashboard lists a programme that could not be loaded. Reload the page, or ask your guidance office for
+            help.
+          </Alert>
+        </div>
+      )}
+
+      {isStaticMode() && (
+        <p className="mt-6 rounded-lg border border-line bg-canvas px-4 py-3 text-[11.5px] leading-relaxed text-muted">
+          <span className="font-medium text-ink">This static build:</span> drafts, submissions and reviews are kept
+          in this browser only. {STATIC_STORAGE_NOTICE} A reviewer using another device or browser cannot see work
+          saved here; use the optional server backend for shared school records.
+        </p>
+      )}
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        <Button to="/app/activities" variant="ghost" size="sm">
+          <CheckCircle2Icon className="h-4 w-4" aria-hidden /> Activity list
+        </Button>
+        <Button to="/app/support" variant="ghost" size="sm">
+          <CircleIcon className="h-4 w-4" aria-hidden /> Ask for help
+        </Button>
+      </div>
     </div>
   );
 }

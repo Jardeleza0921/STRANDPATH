@@ -180,7 +180,7 @@ export function Dashboard() {
                 value={`${data.program.progress.completed}/${data.program.progress.total}`}
                 tone="success"
                 label="Improvement programme"
-                caption="Activities in your current plan"
+                caption="Approved activities in your current plan"
               />
             ) : (
               <StandingEmpty
@@ -388,10 +388,11 @@ export function Dashboard() {
                 <p className="mt-3 text-[14px] font-medium text-ink">{data.program.name}</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted">{data.program.goal}</p>
                 <div className="mt-3">
-                  <ScoreBar percent={data.program.progress.percent} tone="success" label="Programme progress" />
+                  <ScoreBar percent={data.program.progress.percent} tone="success" label="Approved programme activities" />
                 </div>
                 <p className="mt-2 text-[12px] text-muted">
-                  {data.program.progress.completed} of {data.program.progress.total} activities complete
+                  {data.program.progress.completed} of {data.program.progress.total} activities approved
+                  {data.program.progress.awaitingReview > 0 ? ` · ${data.program.progress.awaitingReview} awaiting review` : ''}
                 </p>
                 <div className="mt-3">
                   <Button to="/app/program" size="sm" variant="secondary">

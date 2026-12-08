@@ -7,6 +7,12 @@ import { readJson, sendJson, sendError, securityHeaders, serveStatic } from './h
 import { sessionUser, pruneSessions, readCookies, createRateLimiter } from './auth.js';
 import { scoreAssessment, compareResults, ALGORITHM_VERSION, labelFor } from '../shared/engine.js';
 import { CATEGORIES, CATEGORY_KEYS } from '../shared/content.js';
+import {
+  ATTACHMENT_LIMITS,
+  calculateProgress,
+  deriveActivityStatus,
+  isAllowedAttachmentType
+} from '../shared/program.js';
 import { accountExpiration, canChangeGrade, enrollmentYear, normalizeGrade } from '../shared/grades.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -211,37 +217,83 @@ function latestSubmitted(db, userId, type = null) {
   return row ?? null;
 }
 
+function submissionEvents(db, submissionId) {
+  return all(
+    db,
+    'SELECT * FROM activity_submission_events WHERE submission_id = ? ORDER BY created_at, id',
+    submissionId
+  ).map((row) => ({
+    id: Number(row.id),
+    action: row.action,
+    actorRole: row.actor_role,
+    actorName: row.actor_name,
+    note: row.note,
+    createdAt: row.created_at
+  }));
+}
+
+/** Submission metadata for list views; attachment bytes stay out of lists. */
+function submissionPayload(db, row, { includeAttachment = false } = {}) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    status: row.status,
+    revision: Number(row.revision),
+    answer: row.answer,
+    attachment: row.attachment_name
+      ? {
+          name: row.attachment_name,
+          type: row.attachment_type,
+          size: Number(row.attachment_size),
+          ...(includeAttachment ? { data: row.attachment_data } : {})
+        }
+      : null,
+    submittedAt: row.submitted_at,
+    reviewedAt: row.reviewed_at,
+    reviewerName: row.reviewer_name,
+    feedback: row.feedback,
+    updatedAt: row.updated_at,
+    ...(includeAttachment ? { events: submissionEvents(db, row.id) } : {})
+  };
+}
+
 function programPayload(db, program) {
+  const submissions = all(db, 'SELECT * FROM activity_submissions WHERE program_id = ?', program.id);
+  const byProgramActivity = new Map(submissions.map((row) => [Number(row.program_activity_id), row]));
   const activities = all(
     db,
-    `SELECT pa.*, a.slug, a.title, a.type, a.target_category, a.tier, a.difficulty, a.minutes,
+    `SELECT pa.*, a.slug, a.title, a.type, a.target_category, a.strand_slug, a.tier, a.difficulty, a.minutes,
             a.objectives, a.instructions, a.completion_criteria, a.check_questions
      FROM program_activities pa JOIN activities a ON a.id = pa.activity_id
      WHERE pa.program_id = ? ORDER BY pa.sequence`,
     program.id
-  ).map((row) => ({
-    id: Number(row.id),
-    activityId: Number(row.activity_id),
-    slug: row.slug,
-    title: row.title,
-    type: row.type,
-    targetCategory: row.target_category,
-    targetCategoryLabel: labelFor(row.target_category),
-    tier: row.tier,
-    difficulty: Number(row.difficulty),
-    minutes: Number(row.minutes),
-    objectives: parseJson(row.objectives, []),
-    instructions: row.instructions,
-    completionCriteria: row.completion_criteria,
-    check: parseJson(row.check_questions, null),
-    sequence: Number(row.sequence),
-    status: row.status,
-    startedAt: row.started_at,
-    completedAt: row.completed_at,
-    checkScore: row.check_score,
-    reflection: row.reflection
-  }));
-  const completed = activities.filter((a) => a.status === 'completed').length;
+  ).map((row) => {
+    const submission = byProgramActivity.get(Number(row.id)) ?? null;
+    return {
+      id: Number(row.id),
+      activityId: Number(row.activity_id),
+      slug: row.slug,
+      title: row.title,
+      type: row.type,
+      strandSlug: row.strand_slug ?? null,
+      targetCategory: row.target_category,
+      targetCategoryLabel: labelFor(row.target_category),
+      tier: row.tier,
+      difficulty: Number(row.difficulty),
+      minutes: Number(row.minutes),
+      objectives: parseJson(row.objectives, []),
+      instructions: row.instructions,
+      completionCriteria: row.completion_criteria,
+      check: parseJson(row.check_questions, null),
+      sequence: Number(row.sequence),
+      status: deriveActivityStatus(row.status, submission),
+      startedAt: row.started_at,
+      completedAt: row.completed_at,
+      checkScore: row.check_score,
+      reflection: row.reflection,
+      submission: submissionPayload(db, submission)
+    };
+  });
   return {
     id: Number(program.id),
     name: program.name,
@@ -258,12 +310,7 @@ function programPayload(db, program) {
     updatedAt: program.updated_at,
     assessmentId: Number(program.assessment_id),
     activities,
-    progress: {
-      total: activities.length,
-      completed,
-      inProgress: activities.filter((a) => a.status === 'in_progress').length,
-      percent: activities.length ? Math.round((completed / activities.length) * 100) : 0
-    }
+    progress: calculateProgress(activities.map((activity) => activity.status))
   };
 }
 
@@ -679,11 +726,219 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
   const STRAND_CATEGORY_MIN = 0.06;
 
-  function pickActivitiesFor(category, percent, exclude = []) {
+  function ownedActivity(user, id) {
+    const row = get(
+      db,
+      "SELECT pa.*, p.user_id, p.id AS program_id, p.strand_slug FROM program_activities pa JOIN programs p ON p.id = pa.program_id WHERE pa.id = ?",
+      Number(id)
+    );
+    if (!row || Number(row.user_id) !== Number(user.id)) throw new HttpError(404, 'Activity not found');
+    return row;
+  }
+
+  function parseAttachment(body) {
+    if (body.attachment === undefined) return undefined;
+    if (body.attachment === null) return null;
+    const input = body.attachment;
+    if (typeof input !== 'object') throw new HttpError(400, 'Attachment must be a file.');
+    const name = str(input.name, { min: 1, max: 160, field: 'Attachment name' });
+    const type = str(input.type, { min: 3, max: 120, field: 'Attachment type' });
+    const size = Number(input.size);
+    const data = typeof input.data === 'string' ? input.data : '';
+    if (!isAllowedAttachmentType(type)) {
+      throw new HttpError(400, 'Attach a PDF, PNG, JPEG, WebP image or plain text file.');
+    }
+    if (!Number.isFinite(size) || size <= 0 || size > ATTACHMENT_LIMITS.maxBytes) {
+      throw new HttpError(400, 'Attachments must be 2 MB or smaller.');
+    }
+    if (!data.startsWith('data:' + type + ';base64,')) {
+      throw new HttpError(400, 'The attachment could not be read. Choose the file again.');
+    }
+    return { name, type, size, data };
+  }
+
+  function addSubmissionEvent(submissionId, action, actor, note) {
+    run(
+      db,
+      'INSERT INTO activity_submission_events (submission_id, action, actor_id, actor_role, actor_name, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      submissionId,
+      action,
+      actor.id,
+      actor.role,
+      actor.name,
+      note,
+      now()
+    );
+  }
+
+  /** Save a draft or submit for review. Ownership is checked by ownedActivity. */
+  function saveSubmission(user, row, body, submit) {
+    const existing = get(db, 'SELECT * FROM activity_submissions WHERE program_activity_id = ?', row.id);
+    if (existing && existing.status === 'approved') {
+      throw new HttpError(409, 'This activity has already been approved and cannot be changed.');
+    }
+    if (existing && (existing.status === 'submitted' || existing.status === 'under_review')) {
+      throw new HttpError(409, 'This work is already waiting for review.');
+    }
+    const answer = str(body.answer, { min: submit ? 20 : 0, max: 6000, field: 'Your answer' });
+    const attachment = parseAttachment(body);
+    const stamp = now();
+    let submissionId;
+
+    if (existing) {
+      submissionId = Number(existing.id);
+      run(
+        db,
+        "UPDATE activity_submissions SET answer = ?, attachment_name = ?, attachment_type = ?, attachment_size = ?, attachment_data = ?, status = ?, revision = ?, submitted_at = ?, reviewed_at = NULL, reviewer_id = NULL, reviewer_name = NULL, feedback = NULL, updated_at = ? WHERE id = ?",
+        answer,
+        attachment === null ? null : attachment ? attachment.name : existing.attachment_name,
+        attachment === null ? null : attachment ? attachment.type : existing.attachment_type,
+        attachment === null ? null : attachment ? attachment.size : existing.attachment_size,
+        attachment === null ? null : attachment ? attachment.data : existing.attachment_data,
+        submit ? 'submitted' : 'draft',
+        submit ? Number(existing.revision) + 1 : Number(existing.revision),
+        submit ? stamp : existing.submitted_at,
+        stamp,
+        submissionId
+      );
+    } else {
+      const inserted = run(
+        db,
+        "INSERT INTO activity_submissions (program_activity_id, program_id, user_id, activity_id, strand_slug, status, answer, attachment_name, attachment_type, attachment_size, attachment_data, revision, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        row.id,
+        row.program_id,
+        user.id,
+        row.activity_id,
+        row.strand_slug,
+        submit ? 'submitted' : 'draft',
+        answer,
+        attachment ? attachment.name : null,
+        attachment ? attachment.type : null,
+        attachment ? attachment.size : null,
+        attachment ? attachment.data : null,
+        submit ? 1 : 0,
+        submit ? stamp : null,
+        stamp,
+        stamp
+      );
+      submissionId = inserted.id;
+    }
+
+    addSubmissionEvent(submissionId, submit ? 'submitted' : 'draft_saved', user, null);
+    let checkScore = null;
+    let checkFeedback = null;
+    if (submit) {
+      const activity = get(db, 'SELECT check_questions FROM activities WHERE id = ?', row.activity_id);
+      const check = parseJson(activity?.check_questions, null);
+      const responses = Array.isArray(body.responses) ? body.responses : [];
+      if (Array.isArray(check) && check.length && responses.length === check.length) {
+        const correct = check.reduce((sum, question, index) => sum + (Number(responses[index]) === question.answer ? 1 : 0), 0);
+        checkScore = Math.round((correct / check.length) * 100);
+        checkFeedback =
+          checkScore >= 60
+            ? `Self-check: ${correct} of ${check.length} correct. The idea looks secure. This is feedback, not a grade.`
+            : `Self-check: ${correct} of ${check.length} correct. Review the explanations before you submit — this is feedback, not a grade.`;
+        run(
+          db,
+          'UPDATE program_activities SET check_score = ?, response = ? WHERE id = ?',
+          checkScore,
+          JSON.stringify(responses),
+          row.id
+        );
+      }
+    }
+    run(
+      db,
+      "UPDATE program_activities SET status = CASE WHEN status = 'completed' THEN status ELSE 'in_progress' END, started_at = COALESCE(started_at, ?) WHERE id = ?",
+      stamp,
+      row.id
+    );
+    run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', stamp, row.program_id);
+    return {
+      submission: submissionPayload(db, get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submissionId), {
+        includeAttachment: true
+      }),
+      checkScore,
+      checkFeedback
+    };
+  }
+
+  /** Reviewer decision. Only administrators reach this, via registerAdminRoutes. */
+  function applyReview(reviewer, submissionId, body) {
+    const decision = body.decision;
+    if (!['approved', 'needs_revision', 'under_review'].includes(decision)) {
+      throw new HttpError(400, 'Choose approve, return for revision, or start review.');
+    }
+    const submission = get(db, 'SELECT * FROM activity_submissions WHERE id = ?', Number(submissionId));
+    if (!submission) throw new HttpError(404, 'Submission not found');
+    if (submission.status === 'draft') throw new HttpError(409, 'This work has not been submitted yet.');
+    if (submission.status === 'approved') throw new HttpError(409, 'This submission is already approved.');
+    const feedback = typeof body.feedback === 'string' ? body.feedback.trim().slice(0, 2000) : '';
+    if (decision === 'needs_revision' && feedback.length < 5) {
+      throw new HttpError(400, 'Explain what needs to change before returning the work.');
+    }
+    const stamp = now();
+    if (decision === 'under_review') {
+      run(db, "UPDATE activity_submissions SET status = 'under_review', updated_at = ? WHERE id = ?", stamp, submission.id);
+      addSubmissionEvent(submission.id, 'review_started', reviewer, null);
+    } else {
+      tx(db, () => {
+        run(
+          db,
+          'UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = ?, reviewer_name = ?, feedback = ?, updated_at = ? WHERE id = ?',
+          decision,
+          stamp,
+          reviewer.id,
+          reviewer.name,
+          feedback || null,
+          stamp,
+          submission.id
+        );
+        run(
+          db,
+          "UPDATE program_activities SET status = ?, completed_at = ?, reflection = ? WHERE id = ?",
+          decision === 'approved' ? 'completed' : 'in_progress',
+          decision === 'approved' ? stamp : null,
+          submission.answer,
+          submission.program_activity_id
+        );
+        const remaining = get(
+          db,
+          "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
+          submission.program_id
+        );
+        run(
+          db,
+          'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?',
+          Number(remaining.n) === 0 ? 'completed' : 'active',
+          stamp,
+          submission.program_id
+        );
+      });
+      addSubmissionEvent(submission.id, decision === 'approved' ? 'approved' : 'returned', reviewer, feedback || null);
+    }
+    audit(
+      db,
+      reviewer.id,
+      decision === 'approved' ? 'submission.approve' : decision === 'needs_revision' ? 'submission.return' : 'submission.review.start',
+      'submission:' + submission.id,
+      { studentId: Number(submission.user_id) }
+    );
+    return {
+      submission: submissionPayload(db, get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submission.id), {
+        includeAttachment: true
+      })
+    };
+  }
+
+  function pickActivitiesFor(category, percent, exclude = [], strandSlug) {
+    // Strand-specific only: a dimension-first activity is never presented as
+    // practice for a strand it was not written for.
     const candidates = all(
       db,
-      'SELECT * FROM activities WHERE active = 1 AND target_category = ? ORDER BY difficulty, id',
-      category
+      'SELECT * FROM activities WHERE active = 1 AND target_category = ? AND strand_slug = ? ORDER BY difficulty, id',
+      category,
+      strandSlug
     ).filter((a) => !exclude.includes(Number(a.id)));
     if (!candidates.length) return [];
     const preferredTier = percent < 35 ? 'foundation' : 'core';
@@ -707,16 +962,29 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
     const existing = get(
       db,
-      "SELECT * FROM programs WHERE user_id = ? AND assessment_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1",
+      "SELECT * FROM programs WHERE user_id = ? AND assessment_id = ? AND strand_slug = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1",
       user.id,
-      requested.id
+      requested.id,
+      strand.slug
     );
     if (existing) return { body: { program: programPayload(db, existing), reused: true } };
 
     const byKey = new Map(result.categoryScores.map((c) => [c.key, c]));
+    const availableRows = all(
+      db,
+      'SELECT DISTINCT target_category FROM activities WHERE active = 1 AND strand_slug = ?',
+      strand.slug
+    );
+    const available = new Set(availableRows.map((row) => row.target_category));
+    if (!available.size) {
+      throw new HttpError(
+        409,
+        `No improvement activities have been published for ${strand.code} yet. Ask your guidance office to add them for this strand.`
+      );
+    }
     const targets = [];
     for (const area of result.development ?? []) {
-      if (!targets.includes(area.key)) targets.push(area.key);
+      if (available.has(area.key) && !targets.includes(area.key)) targets.push(area.key);
       if (targets.length >= 2) break;
     }
     const strandCategories = Object.entries(strand.weights ?? {})
@@ -725,20 +993,27 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
     for (const [key] of strandCategories) {
       if (targets.length >= 3) break;
       const percent = byKey.get(key)?.percent ?? 0;
-      if (percent < 65 && !targets.includes(key)) targets.push(key);
+      if (available.has(key) && percent < 65 && !targets.includes(key)) targets.push(key);
     }
-    if (!targets.length) targets.push(...strandCategories.slice(0, 2).map(([k]) => k));
+    // Guarantee at least two areas when the strand library supports them.
+    for (const [key] of strandCategories) {
+      if (targets.length >= 2) break;
+      if (available.has(key) && !targets.includes(key)) targets.push(key);
+    }
 
     const chosenActivities = [];
     for (const category of targets) {
       const percent = byKey.get(category)?.percent ?? 0;
-      const picks = pickActivitiesFor(category, percent, chosenActivities.map((a) => Number(a.id)));
+      const picks = pickActivitiesFor(category, percent, chosenActivities.map((a) => Number(a.id)), strand.slug);
       for (const pick of picks) {
         if (!chosenActivities.some((a) => a.id === pick.id)) chosenActivities.push(pick);
       }
     }
     if (!chosenActivities.length) {
-      throw new HttpError(409, 'No improvement activities are configured yet. Ask an administrator to add activities.');
+      throw new HttpError(
+        409,
+        `No improvement activities have been published for ${strand.code} yet. Ask your guidance office to add them for this strand.`
+      );
     }
 
     const goal =
@@ -799,111 +1074,45 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   }, { auth: true });
 
   router.get('/api/program-activities/:id', async ({ user, params }) => {
-    const row = get(
-      db,
-      `SELECT pa.*, p.user_id, p.id AS program_id FROM program_activities pa
-       JOIN programs p ON p.id = pa.program_id WHERE pa.id = ?`,
-      Number(params.id)
-    );
-    if (!row || Number(row.user_id) !== user.id) throw new HttpError(404, 'Activity not found');
+    const row = ownedActivity(user, params.id);
     const program = programPayload(db, getProgram(db, row.program_id, user.id));
     const activity = program.activities.find((a) => a.id === Number(row.id));
-    return { body: { activity, program: { id: program.id, name: program.name, progress: program.progress } } };
+    const submission = get(db, 'SELECT * FROM activity_submissions WHERE program_activity_id = ?', row.id);
+    return {
+      body: {
+        activity,
+        submission: submission ? submissionPayload(db, submission, { includeAttachment: true }) : null,
+        program: { id: program.id, name: program.name, progress: program.progress }
+      }
+    };
   }, { auth: true });
 
   router.post('/api/program-activities/:id/start', async ({ user, params }) => {
-    const row = get(
-      db,
-      `SELECT pa.*, p.user_id FROM program_activities pa JOIN programs p ON p.id = pa.program_id WHERE pa.id = ?`,
-      Number(params.id)
-    );
-    if (!row || Number(row.user_id) !== user.id) throw new HttpError(404, 'Activity not found');
-    if (row.status === 'completed') return { body: { ok: true, status: 'completed' } };
-    if (row.status !== 'in_progress') {
+    const row = ownedActivity(user, params.id);
+    const submission = get(db, 'SELECT * FROM activity_submissions WHERE program_activity_id = ?', row.id);
+    if (!submission && row.status === 'not_started') {
       run(db, "UPDATE program_activities SET status = 'in_progress', started_at = ? WHERE id = ?", now(), row.id);
+      return { body: { ok: true, status: 'in_progress' } };
     }
-    return { body: { ok: true, status: 'in_progress' } };
+    return { body: { ok: true, status: deriveActivityStatus(row.status, submission) } };
   }, { auth: true });
 
-  router.post('/api/program-activities/:id/complete', async ({ user, params, body }) => {
-    const row = get(
-      db,
-      `SELECT pa.*, p.user_id, p.status AS program_status FROM program_activities pa
-       JOIN programs p ON p.id = pa.program_id WHERE pa.id = ?`,
-      Number(params.id)
-    );
-    if (!row || Number(row.user_id) !== user.id) throw new HttpError(404, 'Activity not found');
-    const reflection = str(body.reflection, { min: 20, max: 4000, field: 'Reflection' });
-    const activity = get(db, 'SELECT * FROM activities WHERE id = ?', row.activity_id);
-    const check = parseJson(activity.check_questions, null);
+  router.post('/api/program-activities/:id/draft', async ({ user, params, body }) => {
+    const row = ownedActivity(user, params.id);
+    const result = saveSubmission(user, row, body, false);
+    return { body: { submission: result.submission, checkScore: result.checkScore, checkFeedback: result.checkFeedback } };
+  }, { auth: true });
 
-    let checkScore = null;
-    let checkFeedback = null;
-    if (Array.isArray(check) && check.length) {
-      const responses = Array.isArray(body.responses) ? body.responses : [];
-      if (responses.length !== check.length) {
-        throw new HttpError(400, `This activity has ${check.length} knowledge-check questions. Answer all of them.`);
-      }
-      const correct = check.reduce((sum, q, i) => sum + (Number(responses[i]) === q.answer ? 1 : 0), 0);
-      checkScore = Math.round((correct / check.length) * 100);
-      checkFeedback =
-        checkScore >= 60
-          ? `Knowledge check: ${correct} of ${check.length} correct. The idea looks secure — the next activity builds on it.`
-          : `Knowledge check: ${correct} of ${check.length} correct. That is fine — review the explanations and try an alternative activity for the same skill.`;
-    }
-
-    tx(db, () => {
-      run(
-        db,
-        `UPDATE program_activities SET status = 'completed', completed_at = ?, reflection = ?, check_score = ?, response = ?
-         WHERE id = ?`,
-        now(),
-        reflection,
-        checkScore,
-        JSON.stringify(body.responses ?? null),
-        row.id
-      );
-      const remaining = get(
-        db,
-        "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
-        row.program_id
-      );
-      if (Number(remaining.n) === 0) {
-        run(db, "UPDATE programs SET status = 'completed', updated_at = ? WHERE id = ?", now(), row.program_id);
-      } else {
-        run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', now(), row.program_id);
-      }
-    });
-
-    const alternatives =
-      checkScore !== null && checkScore < 60
-        ? all(
-            db,
-            `SELECT a.id, a.slug, a.title, a.tier, a.minutes FROM activities a
-             WHERE a.active = 1 AND a.target_category = ? AND a.id != ?
-               AND a.id NOT IN (SELECT activity_id FROM program_activities WHERE program_id = ?)
-             ORDER BY a.difficulty, a.id LIMIT 3`,
-            activity.target_category,
-            activity.id,
-            row.program_id
-          ).map((a) => ({ id: Number(a.id), slug: a.slug, title: a.title, tier: a.tier, minutes: Number(a.minutes) }))
-        : [];
-
-    return {
-      body: {
-        ok: true,
-        checkScore,
-        checkFeedback,
-        alternatives,
-        note: 'Completion is recorded from your own reflection. The knowledge check is feedback, not a grade.'
-      }
-    };
+  router.post('/api/program-activities/:id/submit', async ({ user, params, body }) => {
+    const row = ownedActivity(user, params.id);
+    const result = saveSubmission(user, row, body, true);
+    return { body: { submission: result.submission, checkScore: result.checkScore, checkFeedback: result.checkFeedback } };
   }, { auth: true });
 
   router.get('/api/program-activities/:id/alternatives', async ({ user, params }) => {
     const row = get(
       db,
-      `SELECT pa.*, p.user_id, a.target_category FROM program_activities pa
+      `SELECT pa.*, p.user_id, p.strand_slug, a.target_category FROM program_activities pa
        JOIN programs p ON p.id = pa.program_id JOIN activities a ON a.id = pa.activity_id
        WHERE pa.id = ?`,
       Number(params.id)
@@ -912,10 +1121,11 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
     const alternatives = all(
       db,
       `SELECT id, slug, title, tier, minutes, difficulty FROM activities
-       WHERE active = 1 AND target_category = ? AND id != ?
+       WHERE active = 1 AND target_category = ? AND strand_slug = ? AND id != ?
          AND id NOT IN (SELECT activity_id FROM program_activities WHERE program_id = ?)
        ORDER BY difficulty, id LIMIT 6`,
       row.target_category,
+      row.strand_slug,
       row.activity_id,
       row.program_id
     ).map((a) => ({ id: Number(a.id), slug: a.slug, title: a.title, tier: a.tier, minutes: Number(a.minutes) }));
@@ -1051,7 +1261,17 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
   /* ---------------------------------------------------------------- admin */
 
-  registerAdminRoutes(router, { db, audit, getSetting, setSetting, programPayload, assessmentSummary, supportTicketPayload });
+  registerAdminRoutes(router, {
+    db,
+    audit,
+    getSetting,
+    setSetting,
+    programPayload,
+    assessmentSummary,
+    supportTicketPayload,
+    submissionPayload,
+    applyReview
+  });
 
   /* ------------------------------------------------------------- dispatch */
 

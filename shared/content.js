@@ -1,3 +1,5 @@
+import { STRAND_ACTIVITIES } from './strand-activities.js';
+
 /**
  * STRANDPATH content: categories, questionnaire v1.0, strand compatibility model,
  * and the improvement-activity library.
@@ -563,8 +565,12 @@ const STRAND_SEEDS = [
 
 export const STRANDS = STRAND_SEEDS;
 
-/** Activities are keyed by the dimension they develop. */
-export const ACTIVITIES = [
+/**
+ * Dimension-first activities. These are generic practice activities and are not
+ * tied to a single strand; strand programmes use the strand-specific library
+ * below instead.
+ */
+export const DIMENSION_ACTIVITIES = [
   {
     slug: 'explain-it-in-150-words',
     title: 'Explain it in 150 words',
@@ -892,6 +898,16 @@ export const ACTIVITIES = [
     completionCriteria: 'Method, results table, conclusion, and a limitations paragraph.',
     check: null
   }
+];
+
+/**
+ * The complete activity library: dimension-first practice plus the activities
+ * written for each supported strand. `strand` is present only on the
+ * strand-specific entries, so a programme can filter honestly.
+ */
+export const ACTIVITIES = [
+  ...DIMENSION_ACTIVITIES,
+  ...STRAND_ACTIVITIES
 ];
 
 export const AI_SYSTEM_BOUNDARY = [

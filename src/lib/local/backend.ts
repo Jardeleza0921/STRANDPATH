@@ -11,6 +11,12 @@ import { ALGORITHM_VERSION, compareResults, labelFor, scoreAssessment } from '..
 import type { ActivitySeed, ContentQuestion, StrandSeed } from '../../../shared/content.js';
 import { ACTIVITIES, CATEGORIES, CATEGORY_KEYS, QUESTIONNAIRE_V1, STRANDS } from '../../../shared/content.js';
 import {
+  ATTACHMENT_LIMITS,
+  calculateProgress,
+  deriveActivityStatus,
+  isAllowedAttachmentType
+} from '../../../shared/program.js';
+import {
   accountExpiration,
   canChangeGrade,
   enrollmentYear,
@@ -28,9 +34,12 @@ import type {
   DashboardData,
   NotificationItem,
   Profile,
+  AdminSubmissionDetail,
+  AdminSubmissionRow,
   Programme,
   ProgrammeActivity,
   QuestionnaireMeta,
+  SubmissionDetail,
   Strand,
   SupportTicket,
   User,
@@ -45,8 +54,11 @@ import type {
   LocalAssessmentRecord,
   LocalAssessmentResult,
   LocalDatabase,
+  LocalAttachment,
   LocalProgramActivityRecord,
   LocalProgramRecord,
+  LocalSubmissionEvent,
+  LocalSubmissionRecord,
   LocalTicketRecord,
   LocalUserRecord
 } from './types';
@@ -211,12 +223,13 @@ function assessmentPayload(db: LocalDatabase, record: LocalAssessmentRecord): As
 
 function activityPayload(
   activity: ActivitySeed
-): Omit<ProgrammeActivity, 'id' | 'sequence' | 'status' | 'startedAt' | 'completedAt' | 'checkScore' | 'reflection'> {
+): Omit<ProgrammeActivity, 'id' | 'sequence' | 'status' | 'startedAt' | 'completedAt' | 'checkScore' | 'reflection' | 'submission'> {
   return {
     activityId: 0,
     slug: activity.slug,
     title: activity.title,
     type: activity.type,
+    strandSlug: activity.strand ?? null,
     targetCategory: activity.targetCategory,
     targetCategoryLabel: labelFor(activity.targetCategory),
     tier: activity.tier,
@@ -229,26 +242,68 @@ function activityPayload(
   };
 }
 
-function programPayload(program: LocalProgramRecord): Programme {
+function submissionFor(db: LocalDatabase, programActivityId: number): LocalSubmissionRecord | null {
+  return db.submissions.find((row) => row.programActivityId === programActivityId) ?? null;
+}
+
+/** Submission metadata safe for list pages; attachment data stays in detail views. */
+function submissionSummary(record: LocalSubmissionRecord | null) {
+  if (!record) return null;
+  return {
+    id: record.id,
+    status: record.status,
+    revision: record.revision,
+    answer: record.answer,
+    attachment: record.attachment
+      ? { name: record.attachment.name, type: record.attachment.type, size: record.attachment.size }
+      : null,
+    submittedAt: record.submittedAt,
+    reviewedAt: record.reviewedAt,
+    reviewerName: record.reviewerName,
+    feedback: record.feedback,
+    updatedAt: record.updatedAt
+  };
+}
+
+function submissionDetail(db: LocalDatabase, record: LocalSubmissionRecord): SubmissionDetail {
+  return {
+    ...(submissionSummary(record) as NonNullable<ReturnType<typeof submissionSummary>>),
+    attachment: record.attachment,
+    events: db.submissionEvents
+      .filter((event) => event.submissionId === record.id)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id)
+      .map((event) => ({
+        id: event.id,
+        action: event.action,
+        actorRole: event.actorRole,
+        actorName: event.actorName,
+        note: event.note,
+        createdAt: event.createdAt
+      }))
+  };
+}
+
+function programPayload(db: LocalDatabase, program: LocalProgramRecord): Programme {
   const activities: ProgrammeActivity[] = program.activities
     .map((state) => {
       const seed = ACTIVITIES.find((activity) => activity.slug === state.activitySlug);
       if (!seed) return null;
+      const submission = submissionFor(db, state.id);
       return {
         ...activityPayload(seed),
         id: state.id,
         sequence: state.sequence,
-        status: state.status,
+        status: deriveActivityStatus(state.status, submission),
         startedAt: state.startedAt,
         completedAt: state.completedAt,
         checkScore: state.checkScore,
-        reflection: state.reflection
+        reflection: state.reflection,
+        submission: submissionSummary(submission)
       } as ProgrammeActivity;
     })
     .filter((activity): activity is ProgrammeActivity => activity !== null)
     .sort((a, b) => a.sequence - b.sequence);
 
-  const completed = activities.filter((activity) => activity.status === 'completed').length;
   return {
     id: program.id,
     name: program.name,
@@ -265,12 +320,7 @@ function programPayload(program: LocalProgramRecord): Programme {
     updatedAt: program.updatedAt,
     assessmentId: program.assessmentId,
     activities,
-    progress: {
-      total: activities.length,
-      completed,
-      inProgress: activities.filter((activity) => activity.status === 'in_progress').length,
-      percent: activities.length ? Math.round((completed / activities.length) * 100) : 0
-    }
+    progress: calculateProgress(activities.map((activity) => activity.status))
   };
 }
 
@@ -544,10 +594,13 @@ function selectStrand(user: LocalUserRecord, id: number, strandSlug: unknown): u
 
 const STRAND_CATEGORY_MIN = 0.06;
 
-function pickActivitiesFor(category: string, percent: number, exclude: string[]): ActivitySeed[] {
-  const candidates = ACTIVITIES.filter((activity) => activity.targetCategory === category).sort(
-    (a, b) => a.difficulty - b.difficulty || a.slug.localeCompare(b.slug)
-  );
+function pickActivitiesFor(category: string, percent: number, exclude: string[], strandSlug: string): ActivitySeed[] {
+  // Only activities written for the student's own strand are eligible. The
+  // dimension-first library is deliberately excluded so a generic activity is
+  // never presented as strand-specific practice.
+  const candidates = ACTIVITIES.filter(
+    (activity) => activity.strand === strandSlug && activity.targetCategory === category
+  ).sort((a, b) => a.difficulty - b.difficulty || a.slug.localeCompare(b.slug));
   if (!candidates.length) return [];
 
   // Start at the student's actual level: a dimension they can already evidence
@@ -578,12 +631,28 @@ function generateProgram(user: LocalUserRecord, body: Record<string, unknown>): 
     const strand = STRANDS.find((row) => row.slug === selected);
     if (!strand) throw new ApiError(409, 'NO_STRAND', 'The selected strand is no longer available. Choose another strand.');
 
+    // A programme is reused only when it was built for the strand the student
+    // currently has selected. Changing strand rebuilds the plan while leaving
+    // every earlier programme and submission on record.
     const existing = db.programs.find(
-      (program) => program.userId === user.id && program.assessmentId === requested.id && program.status === 'active'
+      (program) =>
+        program.userId === user.id &&
+        program.assessmentId === requested.id &&
+        program.strandSlug === strand.slug &&
+        program.status === 'active'
     );
-    if (existing) return { program: programPayload(existing), reused: true };
+    if (existing) return { program: programPayload(db, existing), reused: true };
 
     const byKey = new Map(result.categoryScores.map((category) => [category.key, category]));
+    const strandActivities = ACTIVITIES.filter((activity) => activity.strand === strand.slug);
+    if (!strandActivities.length) {
+      throw new ApiError(
+        409,
+        'NO_STRAND_ACTIVITIES',
+        `No improvement activities have been published for ${strand.code} yet. Ask your guidance office to add them for this strand.`
+      );
+    }
+    const available = new Set(strandActivities.map((activity) => activity.targetCategory));
     const strandCategories = Object.entries(strand.weights ?? {})
       .filter(([, weight]) => weight >= STRAND_CATEGORY_MIN)
       .sort((a, b) => b[1] - a[1]);
@@ -593,22 +662,32 @@ function generateProgram(user: LocalUserRecord, body: Record<string, unknown>): 
     // depends on a dimension with how far the student currently is from it.
     // Dimensions already at 80%+ are skipped as mastered.
     const targets = strandCategories
+      .filter(([key]) => available.has(key))
       .map(([key, weight]) => ({ key, weight, percent: byKey.get(key)?.percent ?? 0 }))
       .filter((row) => row.percent < 80)
       .sort((a, b) => b.weight * (100 - b.percent) - a.weight * (100 - a.percent))
       .slice(0, 3)
       .map((row) => row.key);
-    if (!targets.length) targets.push(...strandCategories.slice(0, 2).map(([key]) => key));
+    // Always give the student at least two areas to work on when the strand
+    // has activities for them, so a programme is never a single card.
+    for (const [key] of strandCategories) {
+      if (targets.length >= 2) break;
+      if (available.has(key) && !targets.includes(key)) targets.push(key);
+    }
 
     const chosen: ActivitySeed[] = [];
     for (const category of targets) {
       const percent = byKey.get(category)?.percent ?? 0;
-      for (const activity of pickActivitiesFor(category, percent, chosen.map((row) => row.slug))) {
+      for (const activity of pickActivitiesFor(category, percent, chosen.map((row) => row.slug), strand.slug)) {
         if (!chosen.some((row) => row.slug === activity.slug)) chosen.push(activity);
       }
     }
     if (!chosen.length) {
-      throw new ApiError(409, 'NO_ACTIVITIES', 'No improvement activities are configured for these areas.');
+      throw new ApiError(
+        409,
+        'NO_STRAND_ACTIVITIES',
+        `No improvement activities have been published for ${strand.code} yet. Ask your guidance office to add them for this strand.`
+      );
     }
 
     for (const program of db.programs) {
@@ -649,7 +728,7 @@ function generateProgram(user: LocalUserRecord, body: Record<string, unknown>): 
       }))
     };
     db.programs.push(program);
-    return { program: programPayload(program) };
+    return { program: programPayload(db, program) };
   });
 }
 
@@ -663,6 +742,249 @@ function programActivityState(db: LocalDatabase, id: number, userId: number): {
     if (activity) return { program, activity };
   }
   throw new ApiError(404, 'ACTIVITY_NOT_FOUND', 'Activity not found');
+}
+
+/* -------------------------------------------------------------- submissions */
+
+function parseAttachment(value: unknown): LocalAttachment | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object') throw new ApiError(400, 'INVALID_ATTACHMENT', 'Attachment must be a file.');
+  const input = value as Record<string, unknown>;
+  const name = text(input.name, 'Attachment name', { min: 1, max: 160 });
+  const type = text(input.type, 'Attachment type', { min: 3, max: 120 });
+  const size = Number(input.size);
+  const data = typeof input.data === 'string' ? input.data : '';
+  if (!isAllowedAttachmentType(type)) {
+    throw new ApiError(400, 'ATTACHMENT_TYPE', 'Attach a PDF, PNG, JPEG, WebP image or plain text file.');
+  }
+  if (!Number.isFinite(size) || size <= 0 || size > ATTACHMENT_LIMITS.maxBytes) {
+    throw new ApiError(400, 'ATTACHMENT_TOO_LARGE', 'Attachments must be 2 MB or smaller.');
+  }
+  if (!data.startsWith(`data:${type};base64,`)) {
+    throw new ApiError(400, 'ATTACHMENT_INVALID', 'The attachment could not be read. Choose the file again.');
+  }
+  return { name, type, size, data };
+}
+
+function recordEvent(
+  db: LocalDatabase,
+  submission: LocalSubmissionRecord,
+  action: LocalSubmissionEvent['action'],
+  actor: LocalUserRecord,
+  note: string | null
+): void {
+  db.submissionEvents.push({
+    id: nextId(db),
+    submissionId: submission.id,
+    action,
+    actorRole: actor.role,
+    actorName: actor.name,
+    note,
+    createdAt: now()
+  });
+}
+
+/**
+ * Save a draft or submit work for review. Both paths check ownership through
+ * `programActivityState`; a student can never write to another student's
+ * activity. Only a reviewer can approve work.
+ */
+function writeSubmission(
+  user: LocalUserRecord,
+  id: number,
+  payload: Record<string, unknown>,
+  submit: boolean
+): unknown {
+  return updateDb((db) => {
+    const { program, activity: state } = programActivityState(db, id, user.id);
+    const existing = submissionFor(db, state.id);
+    if (existing?.status === 'approved') {
+      throw new ApiError(409, 'ALREADY_APPROVED', 'This activity has already been approved and cannot be changed.');
+    }
+    if (existing && (existing.status === 'submitted' || existing.status === 'under_review')) {
+      throw new ApiError(409, 'WAITING_REVIEW', 'This work is already waiting for review.');
+    }
+    const answer = text(payload.answer, 'Your answer', { min: submit ? 20 : 0, max: 6000 });
+    const attachment = payload.attachment === null ? null : parseAttachment(payload.attachment);
+    const timestamp = now();
+
+    const record: LocalSubmissionRecord =
+      existing ??
+      ({
+        id: nextId(db),
+        programActivityId: state.id,
+        programId: program.id,
+        userId: user.id,
+        activitySlug: state.activitySlug,
+        strandSlug: program.strandSlug,
+        status: 'draft',
+        answer: '',
+        attachment: null,
+        revision: 0,
+        submittedAt: null,
+        reviewedAt: null,
+        reviewerId: null,
+        reviewerName: null,
+        feedback: null,
+        createdAt: timestamp,
+        updatedAt: timestamp
+      });
+    if (!existing) db.submissions.push(record);
+
+    record.answer = answer;
+    record.attachment = attachment ?? (payload.attachment === null ? null : record.attachment);
+    record.updatedAt = timestamp;
+
+    let checkScore: number | null = state.checkScore;
+    let checkFeedback: string | null = null;
+    if (submit) {
+      const seed = ACTIVITIES.find((row) => row.slug === state.activitySlug);
+      const responses = Array.isArray(payload.responses) ? payload.responses : [];
+      if (seed?.check?.length && responses.length === seed.check.length) {
+        const correct = seed.check.reduce(
+          (sum, question, index) => sum + (Number(responses[index]) === question.answer ? 1 : 0),
+          0
+        );
+        checkScore = Math.round((correct / seed.check.length) * 100);
+        checkFeedback =
+          checkScore >= 60
+            ? `Self-check: ${correct} of ${seed.check.length} correct. The idea looks secure. This is feedback, not a grade.`
+            : `Self-check: ${correct} of ${seed.check.length} correct. Review the explanations before you submit — this is feedback, not a grade.`;
+        state.checkScore = checkScore;
+        state.responses = responses as (number | null)[];
+      }
+      record.status = 'submitted';
+      record.revision += 1;
+      record.submittedAt = timestamp;
+      record.reviewedAt = null;
+      record.reviewerId = null;
+      record.reviewerName = null;
+      // Feedback belongs to the previous attempt; it is kept in the event
+      // history, not shown as if it applied to the new submission.
+      record.feedback = null;
+      state.status = 'in_progress';
+      state.startedAt = state.startedAt ?? timestamp;
+      recordEvent(db, record, 'submitted', user, null);
+    } else {
+      recordEvent(db, record, 'draft_saved', user, null);
+      if (state.status === 'not_started') {
+        state.status = 'in_progress';
+        state.startedAt = timestamp;
+      }
+    }
+    program.updatedAt = timestamp;
+    return {
+      submission: submissionDetail(db, record),
+      status: deriveActivityStatus(state.status, record),
+      checkScore,
+      checkFeedback
+    } as unknown;
+  });
+}
+
+function adminSubmissionPayload(db: LocalDatabase, record: LocalSubmissionRecord): AdminSubmissionRow {
+  const student = db.users.find((row) => row.id === record.userId);
+  const program = db.programs.find((row) => row.id === record.programId) ?? null;
+  const activity = ACTIVITIES.find((row) => row.slug === record.activitySlug);
+  const strand = STRANDS.find((row) => row.slug === record.strandSlug);
+  const progress = program ? calculateProgress(
+    program.activities.map((state) => deriveActivityStatus(state.status, submissionFor(db, state.id)))
+  ) : null;
+  return {
+    id: record.id,
+    status: record.status,
+    revision: record.revision,
+    student: { id: student?.id ?? record.userId, name: student?.name ?? 'Student', email: student?.email ?? '' },
+    activity: {
+      id: record.programActivityId,
+      programActivityId: record.programActivityId,
+      title: activity?.title ?? record.activitySlug,
+      strandSlug: record.strandSlug,
+      strandCode: strand?.code ?? record.strandSlug.toUpperCase()
+    },
+    program: {
+      id: record.programId,
+      name: program?.name ?? 'Programme',
+      progressPercent: progress?.percent ?? 0
+    },
+    submittedAt: record.submittedAt,
+    reviewedAt: record.reviewedAt,
+    reviewerName: record.reviewerName,
+    attachmentName: record.attachment?.name ?? null,
+    feedback: record.feedback
+  };
+}
+
+function adminSubmissionDetail(db: LocalDatabase, record: LocalSubmissionRecord): AdminSubmissionDetail {
+  return {
+    ...adminSubmissionPayload(db, record),
+    answer: record.answer,
+    attachment: record.attachment,
+    events: db.submissionEvents
+      .filter((event) => event.submissionId === record.id)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id)
+      .map((event) => ({
+        id: event.id,
+        action: event.action,
+        actorRole: event.actorRole,
+        actorName: event.actorName,
+        note: event.note,
+        createdAt: event.createdAt
+      }))
+  };
+}
+
+/** Reviewer decision. Only an administrator reaches this function. */
+function reviewSubmission(
+  reviewer: LocalUserRecord,
+  id: number,
+  payload: Record<string, unknown>
+): unknown {
+  const decision = payload.decision;
+  if (decision !== 'approved' && decision !== 'needs_revision' && decision !== 'under_review') {
+    throw new ApiError(400, 'INVALID_DECISION', 'Choose approve, return for revision, or start review.');
+  }
+  return updateDb((db) => {
+    const record = db.submissions.find((row) => row.id === id);
+    if (!record) throw new ApiError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
+    if (record.status === 'draft') throw new ApiError(409, 'NOT_SUBMITTED', 'This work has not been submitted yet.');
+    if (record.status === 'approved') throw new ApiError(409, 'ALREADY_APPROVED', 'This submission is already approved.');
+
+    const feedback = typeof payload.feedback === 'string' ? payload.feedback.trim().slice(0, 2000) : '';
+    if (decision === 'needs_revision' && feedback.length < 5) {
+      throw new ApiError(400, 'FEEDBACK_REQUIRED', 'Explain what needs to change before returning the work.');
+    }
+    const program = db.programs.find((row) => row.id === record.programId);
+    const state = program?.activities.find((row) => row.id === record.programActivityId);
+    const timestamp = now();
+
+    if (decision === 'under_review') {
+      record.status = 'under_review';
+      record.updatedAt = timestamp;
+      recordEvent(db, record, 'review_started', reviewer, null);
+      return { submission: adminSubmissionDetail(db, record) } as unknown;
+    }
+
+    record.status = decision;
+    record.reviewedAt = timestamp;
+    record.reviewerId = reviewer.id;
+    record.reviewerName = reviewer.name;
+    record.feedback = feedback || null;
+    record.updatedAt = timestamp;
+    if (state) {
+      state.status = decision === 'approved' ? 'completed' : 'in_progress';
+      state.completedAt = decision === 'approved' ? timestamp : null;
+      state.reflection = record.answer;
+    }
+    if (program) {
+      if (program.activities.every((row) => row.status === 'completed')) {
+        program.status = 'completed';
+      }
+      program.updatedAt = timestamp;
+    }
+    recordEvent(db, record, decision === 'approved' ? 'approved' : 'returned', reviewer, record.feedback);
+    return { submission: adminSubmissionDetail(db, record) } as unknown;
+  });
 }
 
 /* ------------------------------------------------------------- the router */
@@ -937,17 +1259,27 @@ function adminStudentDetail(db: LocalDatabase, id: number): unknown {
     programs: db.programs
       .filter((row) => row.userId === student.id)
       .map((program) => {
-        const total = program.activities.length;
-        const completed = program.activities.filter((activity) => activity.status === 'completed').length;
+        const payload = programPayload(db, program);
         return {
           id: program.id,
           name: program.name,
           status: program.status,
           strand: program.strandSlug,
           createdAt: program.createdAt,
-          progress: { total, completed, percent: total ? Math.round((completed / total) * 100) : 0 }
+          progress: payload.progress,
+          activities: payload.activities.map((activity) => ({
+            id: activity.id,
+            title: activity.title,
+            status: activity.status,
+            submittedAt: activity.submission?.submittedAt ?? null,
+            reviewedAt: activity.submission?.reviewedAt ?? null
+          }))
         };
       }),
+    submissions: db.submissions
+      .filter((row) => row.userId === student.id)
+      .sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt))
+      .map((row) => adminSubmissionPayload(db, row)),
     tickets: db.tickets.filter((row) => row.userId === student.id).map(ticketPayload)
   };
 }
@@ -1091,6 +1423,7 @@ function adminActivities(db: LocalDatabase): unknown {
     slug: activity.slug,
     title: activity.title,
     type: activity.type,
+    strand: activity.strand ?? null,
     targetCategory: activity.targetCategory,
     targetCategoryLabel: CATEGORIES[activity.targetCategory]?.label ?? activity.targetCategory,
     tier: activity.tier,
@@ -1167,6 +1500,30 @@ function adminRoute<T>(
   }
   if (method === 'GET' && pathname === '/admin/tickets') {
     return { tickets: adminTicketRows(db, new URLSearchParams(search).get('status') ?? '') } as T;
+  }
+  if (method === 'GET' && pathname === '/admin/submissions') {
+    const params = new URLSearchParams(search);
+    const status = params.get('status') ?? '';
+    const rows = db.submissions
+      .filter((row) => row.status !== 'draft')
+      .filter((row) => !status || row.status === status)
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
+      .map((row) => adminSubmissionPayload(db, row));
+    return { submissions: rows, counts: { submitted: db.submissions.filter((s) => s.status === 'submitted').length, underReview: db.submissions.filter((s) => s.status === 'under_review').length, needsRevision: db.submissions.filter((s) => s.status === 'needs_revision').length, approved: db.submissions.filter((s) => s.status === 'approved').length } } as T;
+  }
+
+  const submissionMatch = pathname.match(/^\/admin\/submissions\/(\d+)(\/review)?$/);
+  if (submissionMatch) {
+    const id = Number(submissionMatch[1]);
+    if (method === 'GET' && !submissionMatch[2]) {
+      const record = db.submissions.find((row) => row.id === id);
+      if (!record) throw new ApiError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
+      return { submission: adminSubmissionDetail(db, record) } as T;
+    }
+    if (method === 'POST' && submissionMatch[2] === '/review') {
+      const reviewer = requireAdmin(db);
+      return reviewSubmission(reviewer, id, payload) as T;
+    }
   }
 
   const studentMatch = pathname.match(/^\/admin\/students\/(\d+)$/);
@@ -1338,6 +1695,18 @@ function readDbRoute<T>(
             profile.grade9EnrolledYear = year;
             profile.accountExpiresAt = accountExpiration(requested, year);
           }
+        } else if (!profile.gradeConfirmedAt) {
+          // The stored grade is already valid but was never confirmed (for
+          // example an account migrated from an earlier build). Confirming the
+          // same grade must record the timestamp, otherwise the route guard
+          // sends the student straight back to this page forever.
+          const year = profile.gradeEnrolledYear ?? enrollmentYear();
+          profile.gradeConfirmedAt = now();
+          profile.gradeEnrolledYear = year;
+          if (requested === 'Grade 9') {
+            profile.grade9EnrolledYear = profile.grade9EnrolledYear ?? year;
+            profile.accountExpiresAt = profile.accountExpiresAt ?? accountExpiration(requested, year);
+          }
         }
       }
       profile.school = optionalText(payload.school, 120);
@@ -1369,7 +1738,7 @@ function readDbRoute<T>(
           selectedStrand: row.selectedStrand,
           result: row.result
         })),
-      programs: db.programs.filter((row) => row.userId === user.id).map(programPayload),
+      programs: db.programs.filter((row) => row.userId === user.id).map((row) => programPayload(db, row)),
       supportRequests: db.tickets.filter((row) => row.userId === user.id).map(ticketPayload),
       storage: 'local-browser',
       note: STATIC_STORAGE_NOTICE
@@ -1388,6 +1757,9 @@ function readDbRoute<T>(
         delete current.profiles[String(user.id)];
         current.assessments = current.assessments.filter((row) => row.userId !== user.id);
         current.programs = current.programs.filter((row) => row.userId !== user.id);
+        const removedSubmissions = current.submissions.filter((row) => row.userId === user.id).map((row) => row.id);
+        current.submissions = current.submissions.filter((row) => row.userId !== user.id);
+        current.submissionEvents = current.submissionEvents.filter((row) => !removedSubmissions.includes(row.submissionId));
         current.tickets = current.tickets.filter((row) => row.userId !== user.id);
         current.notifications = current.notifications.filter((row) => row.userId !== user.id);
         current.session = null;
@@ -1449,7 +1821,7 @@ function readDbRoute<T>(
         inProgress: inProgress ? assessmentSummary(inProgress) : null
       },
       selectedStrand: profile?.selectedStrand ?? null,
-      program: program ? programPayload(program) : null,
+      program: program ? programPayload(db, program) : null,
       reassessment: due
         ? { recommendedAt: due, due: Date.now() >= new Date(due).getTime(), completed: Boolean(latestPost) }
         : null,
@@ -1505,7 +1877,7 @@ function readDbRoute<T>(
   if (route === 'GET /programs/current') {
     const user = requireUser(db);
     const program = db.programs.find((row) => row.userId === user.id && row.status === 'active') ?? null;
-    return { program: program ? programPayload(program) : null } as T;
+    return { program: program ? programPayload(db, program) : null } as T;
   }
 
   if (route === 'POST /programs/generate') {
@@ -1516,7 +1888,7 @@ function readDbRoute<T>(
   const programMatch = pathname.match(/^\/programs\/(\d+)$/);
   if (programMatch && method === 'GET') {
     const user = requireUser(db);
-    return { program: programPayload(ownProgram(db, Number(programMatch[1]), user.id)) } as T;
+    return { program: programPayload(db, ownProgram(db, Number(programMatch[1]), user.id)) } as T;
   }
 
   if (programMatch && method === 'PATCH') {
@@ -1529,11 +1901,11 @@ function readDbRoute<T>(
       }
       program.status = status;
       program.updatedAt = now();
-      return { program: programPayload(program) } as T;
+      return { program: programPayload(db, program) } as T;
     });
   }
 
-  const activityMatch = pathname.match(/^\/program-activities\/(\d+)(\/start|\/complete|\/alternatives)?$/);
+  const activityMatch = pathname.match(/^\/program-activities\/(\d+)(\/start|\/draft|\/submit|\/alternatives)?$/);
   if (activityMatch) {
     const user = requireUser(db);
     const id = Number(activityMatch[1]);
@@ -1541,72 +1913,36 @@ function readDbRoute<T>(
 
     if (method === 'GET' && action === '') {
       const { program, activity } = programActivityState(db, id, user.id);
-      const payloadProgram = programPayload(program);
+      const payloadProgram = programPayload(db, program);
       const found = payloadProgram.activities.find((row) => row.id === activity.id) ?? null;
-      return { activity: found, program: { id: payloadProgram.id, name: payloadProgram.name, progress: payloadProgram.progress } } as T;
+      const record = submissionFor(db, activity.id);
+      return {
+        activity: found,
+        submission: record ? submissionDetail(db, record) : null,
+        program: { id: payloadProgram.id, name: payloadProgram.name, progress: payloadProgram.progress }
+      } as T;
     }
 
     if (method === 'POST' && action === '/start') {
       return updateDb((current) => {
         const { activity } = programActivityState(current, id, user.id);
-        if (activity.status !== 'completed' && activity.status !== 'in_progress') {
-          activity.status = 'in_progress';
-          activity.startedAt = now();
+        const record = submissionFor(current, activity.id);
+        if (!record && activity.status !== 'completed') {
+          if (activity.status === 'not_started') {
+            activity.status = 'in_progress';
+            activity.startedAt = now();
+          }
         }
-        return { ok: true, status: activity.status } as T;
+        return { ok: true, status: deriveActivityStatus(activity.status, record) } as T;
       });
     }
 
-    if (method === 'POST' && action === '/complete') {
-      return updateDb((current) => {
-        const { program, activity: state } = programActivityState(current, id, user.id);
-        const reflection = text(payload.reflection, 'Reflection', { min: 20, max: 4000 });
-        const seed = ACTIVITIES.find((row) => row.slug === state.activitySlug);
-        let checkScore: number | null = null;
-        let checkFeedback: string | null = null;
-        if (seed?.check?.length) {
-          const responses = Array.isArray(payload.responses) ? payload.responses : [];
-          if (responses.length !== seed.check.length) {
-            throw new ApiError(400, 'CHECK_INCOMPLETE', `Answer all ${seed.check.length} knowledge-check questions.`);
-          }
-          const correct = seed.check.reduce(
-            (sum, question, index) => sum + (Number(responses[index]) === question.answer ? 1 : 0),
-            0
-          );
-          checkScore = Math.round((correct / seed.check.length) * 100);
-          checkFeedback =
-            checkScore >= 60
-              ? `Knowledge check: ${correct} of ${seed.check.length} correct. The idea looks secure.`
-              : `Knowledge check: ${correct} of ${seed.check.length} correct. Review the explanations and try an alternative activity for the same skill.`;
-        }
-        state.status = 'completed';
-        state.completedAt = now();
-        state.reflection = reflection;
-        state.checkScore = checkScore;
-        state.responses = Array.isArray(payload.responses) ? (payload.responses as (number | null)[]) : null;
-        const remaining = program.activities.filter((row) => row.status !== 'completed').length;
-        program.status = remaining === 0 ? 'completed' : program.status;
-        program.updatedAt = now();
-        const alternatives =
-          checkScore !== null && checkScore < 60 && seed
-            ? ACTIVITIES.filter(
-                (row) =>
-                  row.targetCategory === seed.targetCategory &&
-                  row.slug !== seed.slug &&
-                  !program.activities.some((activity) => activity.activitySlug === row.slug)
-              )
-                .sort((a, b) => a.difficulty - b.difficulty)
-                .slice(0, 3)
-                .map((row) => ({ id: 0, slug: row.slug, title: row.title, tier: row.tier, minutes: row.minutes }))
-            : [];
-        return {
-          ok: true,
-          checkScore,
-          checkFeedback,
-          alternatives,
-          note: 'Completion is recorded from your own reflection. The knowledge check is feedback, not a grade.'
-        } as T;
-      });
+    if (method === 'POST' && action === '/draft') {
+      return writeSubmission(user, id, payload, false) as T;
+    }
+
+    if (method === 'POST' && action === '/submit') {
+      return writeSubmission(user, id, payload, true) as T;
     }
 
     if (method === 'GET' && action === '/alternatives') {
@@ -1616,6 +1952,7 @@ function readDbRoute<T>(
         ? ACTIVITIES.filter(
             (row) =>
               row.targetCategory === seed.targetCategory &&
+              row.strand === program.strandSlug &&
               row.slug !== seed.slug &&
               !program.activities.some((activity) => activity.activitySlug === row.slug)
           )
@@ -1670,7 +2007,7 @@ function readDbRoute<T>(
       })
       .filter((entry): entry is { currentAssessmentId: number; comparison: Comparison } => entry !== null);
 
-    const programs = db.programs.filter((row) => row.userId === user.id).map(programPayload);
+    const programs = db.programs.filter((row) => row.userId === user.id).map((row) => programPayload(db, row));
     const completedActivities = programs.flatMap((program) =>
       program.activities
         .filter((activity) => activity.status === 'completed')
@@ -1689,6 +2026,7 @@ function readDbRoute<T>(
       comparisons,
       programs,
       completedActivities,
+      submissions: db.submissions.filter((row) => row.userId === user.id),
       summary: {
         assessments: rows.length,
         preAssessments: rows.filter((row) => row.type === 'pre').length,

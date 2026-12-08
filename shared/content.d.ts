@@ -59,6 +59,8 @@ export interface ActivitySeed {
   title: string;
   type: string;
   targetCategory: string;
+  /** Strand slug for strand-specific activities; absent on dimension-first ones. */
+  strand?: string;
   tier: 'foundation' | 'core' | string;
   difficulty: number;
   minutes: number;
@@ -77,4 +79,7 @@ export const QUESTIONNAIRE_V1: {
   questions: ContentQuestion[];
 };
 export const STRANDS: StrandSeed[];
+export const DIMENSION_ACTIVITIES: ActivitySeed[];
+export const STRAND_ACTIVITIES: ActivitySeed[];
+export const STRAND_ACTIVITY_STRANDS: string[];
 export const ACTIVITIES: ActivitySeed[];

@@ -221,12 +221,48 @@ export interface Strand {
   active: boolean;
 }
 
+export type SubmissionStatus = 'draft' | 'submitted' | 'under_review' | 'needs_revision' | 'approved';
+export type ActivityStatus =
+  | 'not_started'
+  | 'in_progress'
+  | 'submitted'
+  | 'under_review'
+  | 'needs_revision'
+  | 'completed';
+
+export interface SubmissionAttachment {
+  name: string;
+  type: string;
+  size: number;
+}
+
+export interface SubmissionSummary {
+  id: number;
+  status: SubmissionStatus;
+  revision: number;
+  answer: string;
+  attachment: SubmissionAttachment | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewerName: string | null;
+  feedback: string | null;
+  updatedAt: string;
+}
+
+export interface SubmissionDetail extends SubmissionSummary {
+  /** Data URL, returned only to the owner and to an authorised reviewer. */
+  attachment: (SubmissionAttachment & { data: string }) | null;
+  events?: { id: number; action: string; actorRole: string; actorName: string; note: string | null; createdAt: string }[];
+}
+
 export interface ProgrammeActivity {
   id: number;
   activityId: number;
   slug: string;
   title: string;
   type: string;
+  /** Strand this activity belongs to; null for the dimension-first library. */
+  strandSlug: string | null;
   targetCategory: string;
   targetCategoryLabel: string;
   tier: string;
@@ -237,11 +273,13 @@ export interface ProgrammeActivity {
   completionCriteria: string;
   check: { prompt: string; options: string[]; answer: number; explanation: string }[] | null;
   sequence: number;
-  status: 'not_started' | 'in_progress' | 'completed';
+  status: ActivityStatus;
   startedAt: string | null;
   completedAt: string | null;
   checkScore: number | null;
   reflection: string | null;
+  /** Latest submission record, without its attachment data. */
+  submission: SubmissionSummary | null;
 }
 
 export interface Programme {
@@ -256,7 +294,40 @@ export interface Programme {
   updatedAt: string;
   assessmentId: number;
   activities: ProgrammeActivity[];
-  progress: { total: number; completed: number; inProgress: number; percent: number };
+  progress: {
+    total: number;
+    completed: number;
+    submitted: number;
+    underReview: number;
+    needsRevision: number;
+    inProgress: number;
+    notStarted: number;
+    awaitingReview: number;
+    remaining: number;
+    percent: number;
+    submittedPercent: number;
+    hasActivities: boolean;
+  };
+}
+
+export interface AdminSubmissionRow {
+  id: number;
+  status: SubmissionStatus;
+  revision: number;
+  student: { id: number; name: string; email: string };
+  activity: { id: number; programActivityId: number; title: string; strandSlug: string; strandCode: string };
+  program: { id: number; name: string; progressPercent: number };
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewerName: string | null;
+  attachmentName: string | null;
+  feedback: string | null;
+}
+
+export interface AdminSubmissionDetail extends AdminSubmissionRow {
+  answer: string;
+  attachment: (SubmissionAttachment & { data: string }) | null;
+  events: { id: number; action: string; actorRole: string; actorName: string; note: string | null; createdAt: string }[];
 }
 
 export interface DashboardData {

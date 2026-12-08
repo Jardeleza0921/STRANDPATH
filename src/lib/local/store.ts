@@ -33,12 +33,14 @@ function defaultSettings(): LocalSettingsRecord {
 
 function emptyDatabase(): LocalDatabase {
   return {
-    version: 1,
+    version: 2,
     nextId: 1,
     users: [],
     profiles: {},
     assessments: [],
     programs: [],
+    submissions: [],
+    submissionEvents: [],
     tickets: [],
     notifications: [],
     settings: defaultSettings(),
@@ -52,14 +54,20 @@ export function readDb(): LocalDatabase {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyDatabase();
     const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
-    if (!parsed || parsed.version !== 1) return emptyDatabase();
+    const version = (parsed as { version?: number }).version;
+    // Version 1 databases are migrated in place: every existing record is kept
+    // and the new submission tables simply start empty.
+    if (!parsed || (version !== 1 && version !== 2)) return emptyDatabase();
     return {
       ...emptyDatabase(),
       ...parsed,
+      version: 2,
       users: Array.isArray(parsed.users) ? parsed.users : [],
       profiles: parsed.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {},
       assessments: Array.isArray(parsed.assessments) ? parsed.assessments : [],
       programs: Array.isArray(parsed.programs) ? parsed.programs : [],
+      submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+      submissionEvents: Array.isArray(parsed.submissionEvents) ? parsed.submissionEvents : [],
       tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       settings: parsed.settings ?? defaultSettings(),

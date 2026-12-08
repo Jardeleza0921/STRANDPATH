@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS activities (
   title TEXT NOT NULL,
   type TEXT NOT NULL,
   target_category TEXT NOT NULL,
+  strand_slug TEXT,
   tier TEXT NOT NULL CHECK(tier IN ('foundation','core','stretch')),
   difficulty INTEGER NOT NULL,
   minutes INTEGER NOT NULL,
@@ -193,6 +194,43 @@ CREATE TABLE IF NOT EXISTS program_activities (
   response TEXT,
   UNIQUE(program_id, activity_id)
 );
+
+CREATE TABLE IF NOT EXISTS activity_submissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  program_activity_id INTEGER NOT NULL UNIQUE REFERENCES program_activities(id) ON DELETE CASCADE,
+  program_id INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  activity_id INTEGER NOT NULL REFERENCES activities(id),
+  strand_slug TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted','under_review','needs_revision','approved')),
+  answer TEXT NOT NULL DEFAULT '',
+  attachment_name TEXT,
+  attachment_type TEXT,
+  attachment_size INTEGER,
+  attachment_data TEXT,
+  revision INTEGER NOT NULL DEFAULT 0,
+  submitted_at TEXT,
+  reviewed_at TEXT,
+  reviewer_id INTEGER REFERENCES users(id),
+  reviewer_name TEXT,
+  feedback TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_submissions_user ON activity_submissions(user_id, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_submissions_status ON activity_submissions(status, submitted_at DESC);
+
+CREATE TABLE IF NOT EXISTS activity_submission_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  submission_id INTEGER NOT NULL REFERENCES activity_submissions(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK(action IN ('draft_saved','submitted','review_started','approved','returned')),
+  actor_id INTEGER REFERENCES users(id),
+  actor_role TEXT NOT NULL,
+  actor_name TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_submission_events ON activity_submission_events(submission_id, created_at);
 
 CREATE TABLE IF NOT EXISTS support_tickets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -278,7 +316,8 @@ export function migrate(db) {
     ['profiles', 'account_expires_at', 'TEXT'],
     ['questionnaires', 'validation_status', "TEXT NOT NULL DEFAULT 'published'"],
     ['questionnaires', 'validated_at', 'TEXT'],
-    ['questionnaires', 'change_notes', 'TEXT']
+    ['questionnaires', 'change_notes', 'TEXT'],
+    ['activities', 'strand_slug', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();

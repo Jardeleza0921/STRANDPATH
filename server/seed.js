@@ -85,12 +85,13 @@ function seedActivities(db) {
     if (get(db, 'SELECT id FROM activities WHERE slug = ?', activity.slug)) continue;
     run(
       db,
-      `INSERT INTO activities (slug, title, type, target_category, tier, difficulty, minutes, objectives, instructions, completion_criteria, check_questions, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      `INSERT INTO activities (slug, title, type, target_category, strand_slug, tier, difficulty, minutes, objectives, instructions, completion_criteria, check_questions, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       activity.slug,
       activity.title,
       activity.type,
       activity.targetCategory,
+      activity.strand ?? null,
       activity.tier,
       activity.difficulty,
       activity.minutes,

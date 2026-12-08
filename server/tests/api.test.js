@@ -210,17 +210,21 @@ test('strand selection and programme generation create persistent records', asyn
 
   let responses = undefined;
   if (Array.isArray(activity.check)) responses = activity.check.map((q) => q.answer);
-  const complete = await c.request('POST', `/api/program-activities/${activity.id}/complete`, {
-    reflection: 'I practised the steps and noticed which part I need to repeat next week.',
+  const submit = await c.request('POST', `/api/program-activities/${activity.id}/submit`, {
+    answer: 'I practised the steps and noticed which part I need to repeat next week.',
     responses
   });
-  assert.equal(complete.status, 200);
+  assert.equal(submit.status, 200);
+  assert.equal(submit.body.submission.status, 'submitted');
 
+  // Submitted work is not complete. Only a reviewer decision can complete it.
   const current = await c.request('GET', '/api/programs/current');
-  assert.equal(current.body.program.progress.completed, 1);
+  assert.equal(current.body.program.progress.completed, 0);
+  assert.equal(current.body.program.progress.submitted, 1);
+  assert.equal(current.body.program.progress.percent, 0);
 
   const progress = await c.request('GET', '/api/progress');
-  assert.equal(progress.body.summary.activitiesCompleted, 1);
+  assert.equal(progress.body.summary.activitiesCompleted, 0);
 });
 
 test('post-assessment compares against the pre-assessment baseline', async () => {
@@ -302,6 +306,21 @@ test('students cannot reach admin endpoints; admin can manage records', async ()
   assert.equal(analytics.body.students, 2);
   assert.equal(Object.values(analytics.body.recommendationDistribution).reduce((a, b) => a + b, 0), 1);
   assert.equal(analytics.body.selectionDistribution.ict, 1);
+
+  const submissions = await admin.request('GET', '/api/admin/submissions?status=submitted');
+  assert.equal(submissions.status, 200);
+  assert.ok(submissions.body.submissions.length >= 1);
+  const reviewTarget = submissions.body.submissions.find((row) => row.student.id === studentId);
+  const approve = await admin.request('POST', `/api/admin/submissions/${reviewTarget.id}/review`, {
+    decision: 'approved',
+    feedback: 'Clear reflection with a concrete next step.'
+  });
+  assert.equal(approve.status, 200);
+  assert.equal(approve.body.submission.status, 'approved');
+
+  const afterApproval = await student.request('GET', '/api/programs/current');
+  assert.equal(afterApproval.body.program.progress.completed, 1);
+  assert.equal(afterApproval.body.program.progress.percent, Math.round((1 / afterApproval.body.program.progress.total) * 100));
 
   const logs = await admin.request('GET', '/api/admin/logs');
   assert.ok(logs.body.logs.some((l) => l.action === 'student.record.view'));

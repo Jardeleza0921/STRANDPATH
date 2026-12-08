@@ -62,6 +62,7 @@ import { AdminStrands } from './pages/admin/AdminStrands';
 import { AdminActivities } from './pages/admin/AdminActivities';
 import { AdminTickets } from './pages/admin/AdminTickets';
 import { AdminAnalytics } from './pages/admin/AdminAnalytics';
+import { AdminReviews } from './pages/admin/AdminReviews';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminLogs } from './pages/admin/AdminLogs';
 
@@ -159,6 +160,7 @@ export function App() {
               <Route path="tickets" element={<AdminTickets />} />
               <Route path="feedback" element={<AdminTickets />} />
               <Route path="analytics" element={<AdminAnalytics />} />
+              <Route path="reviews" element={<AdminReviews />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />
             </Route>}

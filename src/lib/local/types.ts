@@ -120,6 +120,48 @@ export interface LocalProgramRecord {
   activities: LocalProgramActivityRecord[];
 }
 
+export type LocalSubmissionStatus = 'draft' | 'submitted' | 'under_review' | 'needs_revision' | 'approved';
+
+export interface LocalAttachment {
+  name: string;
+  type: string;
+  size: number;
+  /** Data URL. Stored in this browser only; never uploaded by the static build. */
+  data: string;
+}
+
+/** One student's work for one programme activity. One row per activity. */
+export interface LocalSubmissionRecord {
+  id: number;
+  programActivityId: number;
+  programId: number;
+  userId: number;
+  activitySlug: string;
+  strandSlug: string;
+  status: LocalSubmissionStatus;
+  answer: string;
+  attachment: LocalAttachment | null;
+  revision: number;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewerId: number | null;
+  reviewerName: string | null;
+  feedback: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Append-only history so a returned submission keeps its earlier attempts. */
+export interface LocalSubmissionEvent {
+  id: number;
+  submissionId: number;
+  action: 'draft_saved' | 'submitted' | 'review_started' | 'approved' | 'returned';
+  actorRole: 'student' | 'admin';
+  actorName: string;
+  note: string | null;
+  createdAt: string;
+}
+
 export interface LocalTicketMessage {
   id: number;
   authorRole: string;
@@ -156,12 +198,14 @@ export interface LocalSession {
 }
 
 export interface LocalDatabase {
-  version: 1;
+  version: 2;
   nextId: number;
   users: LocalUserRecord[];
   profiles: Record<string, LocalProfileRecord>;
   assessments: LocalAssessmentRecord[];
   programs: LocalProgramRecord[];
+  submissions: LocalSubmissionRecord[];
+  submissionEvents: LocalSubmissionEvent[];
   tickets: LocalTicketRecord[];
   notifications: LocalNotificationRecord[];
   settings: LocalSettingsRecord;

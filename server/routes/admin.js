@@ -134,7 +134,7 @@ function validateQuestionnaire(db, questionnaireId) {
 }
 
 export function registerAdminRoutes(router, deps) {
-  const { db, supportTicketPayload, assessmentSummary, programPayload } = deps;
+  const { db, supportTicketPayload, assessmentSummary, programPayload, submissionPayload, applyReview } = deps;
 
   /* ------------------------------------------------------------- overview */
 
@@ -413,14 +413,29 @@ export function registerAdminRoutes(router, deps) {
     const assessments = all(db, 'SELECT * FROM assessments WHERE user_id = ? ORDER BY started_at DESC', student.id).map((a) =>
       assessmentSummary(db, a)
     );
-    const programs = all(db, 'SELECT * FROM programs WHERE user_id = ? ORDER BY created_at DESC', student.id).map((p) => ({
-      id: Number(p.id),
-      name: p.name,
-      status: p.status,
-      strand: p.strand_slug,
-      createdAt: p.created_at,
-      progress: programPayload(db, p).progress
-    }));
+    const programs = all(db, 'SELECT * FROM programs WHERE user_id = ? ORDER BY created_at DESC', student.id).map((p) => {
+      const payload = programPayload(db, p);
+      return {
+        id: Number(p.id),
+        name: p.name,
+        status: p.status,
+        strand: p.strand_slug,
+        createdAt: p.created_at,
+        progress: payload.progress,
+        activities: payload.activities.map((activity) => ({
+          id: activity.id,
+          title: activity.title,
+          status: activity.status,
+          submittedAt: activity.submission?.submittedAt ?? null,
+          reviewedAt: activity.submission?.reviewedAt ?? null
+        }))
+      };
+    });
+    const submissions = all(
+      db,
+      'SELECT * FROM activity_submissions WHERE user_id = ? ORDER BY submitted_at DESC, updated_at DESC',
+      student.id
+    ).map((row) => submissionRow(row));
     const tickets = all(db, 'SELECT * FROM support_tickets WHERE user_id = ? ORDER BY updated_at DESC', student.id).map((t) =>
       supportTicketPayload(db, t)
     );
@@ -450,6 +465,7 @@ export function registerAdminRoutes(router, deps) {
           : null,
         assessments,
         programs,
+        submissions,
         tickets
       }
     };
@@ -465,6 +481,85 @@ export function registerAdminRoutes(router, deps) {
     audit(db, user.id, 'student.status.change', `user:${student.id}`, { from: student.status, to: status });
     return { body: { ok: true, status } };
   }, ADMIN);
+
+  /* ------------------------------------------------------------ submissions */
+
+  function submissionRow(row) {
+    const student = get(db, 'SELECT id, name, email FROM users WHERE id = ?', row.user_id);
+    const activity = get(db, 'SELECT id, title FROM activities WHERE id = ?', row.activity_id);
+    const strand = get(db, 'SELECT code FROM strands WHERE slug = ?', row.strand_slug);
+    const program = get(db, 'SELECT * FROM programs WHERE id = ?', row.program_id);
+    return {
+      id: Number(row.id),
+      status: row.status,
+      revision: Number(row.revision),
+      student: { id: Number(student?.id ?? row.user_id), name: student?.name ?? 'Student', email: student?.email ?? '' },
+      activity: {
+        id: Number(row.activity_id),
+        programActivityId: Number(row.program_activity_id),
+        title: activity?.title ?? 'Activity',
+        strandSlug: row.strand_slug,
+        strandCode: strand?.code ?? String(row.strand_slug ?? '').toUpperCase()
+      },
+      program: {
+        id: Number(row.program_id),
+        name: program?.name ?? 'Programme',
+        progressPercent: program ? programPayload(db, program).progress.percent : 0
+      },
+      submittedAt: row.submitted_at,
+      reviewedAt: row.reviewed_at,
+      reviewerName: row.reviewer_name,
+      attachmentName: row.attachment_name,
+      feedback: row.feedback
+    };
+  }
+
+  router.get('/api/admin/submissions', async ({ query }) => {
+    const status = query.get('status') ?? '';
+    const where = ["status != 'draft'"];
+    const params = [];
+    if (status) {
+      where.push('status = ?');
+      params.push(status);
+    }
+    const rows = all(
+      db,
+      `SELECT * FROM activity_submissions WHERE ${where.join(' AND ')} ORDER BY submitted_at DESC, id DESC LIMIT 200`,
+      ...params
+    ).map((row) => submissionRow(row));
+    const count = (value) =>
+      Number(get(db, 'SELECT COUNT(*) AS n FROM activity_submissions WHERE status = ?', value)?.n ?? 0);
+    return {
+      body: {
+        submissions: rows,
+        counts: {
+          submitted: count('submitted'),
+          underReview: count('under_review'),
+          needsRevision: count('needs_revision'),
+          approved: count('approved')
+        }
+      }
+    };
+  }, STAFF);
+
+  router.get('/api/admin/submissions/:id', async ({ params }) => {
+    const row = get(db, 'SELECT * FROM activity_submissions WHERE id = ?', Number(params.id));
+    if (!row) throw new HttpError(404, 'Submission not found');
+    return {
+      body: {
+        submission: {
+          ...submissionRow(row),
+          answer: row.answer,
+          attachment: submissionPayload(db, row, { includeAttachment: true }).attachment,
+          events: submissionPayload(db, row, { includeAttachment: true }).events
+        }
+      }
+    };
+  }, STAFF);
+
+  router.post('/api/admin/submissions/:id/review', async ({ params, body, user }) => {
+    return { body: applyReview(user, Number(params.id), body) };
+  }, STAFF);
 
   /* --------------------------------------------------------- questionnaires */
 
@@ -844,6 +939,7 @@ export function registerAdminRoutes(router, deps) {
       slug: row.slug,
       title: row.title,
       type: row.type,
+      strand: row.strand_slug ?? null,
       targetCategory: row.target_category,
       targetCategoryLabel: labelFor(row.target_category),
       tier: row.tier,
@@ -874,6 +970,7 @@ export function registerAdminRoutes(router, deps) {
     const targetCategory = body.targetCategory;
     if (!CATEGORY_KEYS.includes(targetCategory)) throw new HttpError(400, 'Choose a valid target dimension');
     const tier = ['foundation', 'core', 'stretch'].includes(body.tier) ? body.tier : 'core';
+    const strandSlug = body.strand ? strandSlugOrThrow(body.strand) : null;
     const slug = body.slug ? slugify(body.slug) : slugify(title);
     if (!slug) throw new HttpError(400, 'Could not derive a slug from the title');
     if (get(db, 'SELECT id FROM activities WHERE slug = ?', slug)) throw new HttpError(409, 'An activity with that slug exists');
@@ -881,12 +978,13 @@ export function registerAdminRoutes(router, deps) {
     if (check) validateCheck(check);
     const { id } = run(
       db,
-      `INSERT INTO activities (slug, title, type, target_category, tier, difficulty, minutes, objectives, instructions, completion_criteria, check_questions, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      `INSERT INTO activities (slug, title, type, target_category, strand_slug, tier, difficulty, minutes, objectives, instructions, completion_criteria, check_questions, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       slug,
       title,
       text(body.type ?? 'practice', 'Type', { min: 2, max: 40 }),
       targetCategory,
+      strandSlug,
       tier,
       Math.min(3, Math.max(1, Number(body.difficulty ?? 1))),
       Math.min(240, Math.max(5, Number(body.minutes ?? 20))),
@@ -900,6 +998,13 @@ export function registerAdminRoutes(router, deps) {
     audit(db, user.id, 'activity.create', `activity:${id}`, { slug, targetCategory });
     return { status: 201, body: { id, slug } };
   }, ADMIN);
+
+  /** A strand-scoped activity must name a strand that exists. */
+  function strandSlugOrThrow(value) {
+    const slug = text(value, 'Strand', { min: 1, max: 60 });
+    if (!get(db, 'SELECT slug FROM strands WHERE slug = ?', slug)) throw new HttpError(400, 'Unknown strand');
+    return slug;
+  }
 
   function validateCheck(check) {
     if (!Array.isArray(check) || check.length > 8) throw new HttpError(400, 'Knowledge check must be a list of up to 8 questions');
@@ -932,6 +1037,10 @@ export function registerAdminRoutes(router, deps) {
       if (!CATEGORY_KEYS.includes(body.targetCategory)) throw new HttpError(400, 'Invalid target dimension');
       fields.push('target_category = ?');
       values.push(body.targetCategory);
+    }
+    if (body.strand !== undefined) {
+      fields.push('strand_slug = ?');
+      values.push(body.strand ? strandSlugOrThrow(body.strand) : null);
     }
     if (body.tier !== undefined) {
       if (!['foundation', 'core', 'stretch'].includes(body.tier)) throw new HttpError(400, 'Invalid tier');

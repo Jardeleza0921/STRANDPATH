@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   BarChart3Icon,
   BuildingIcon,
+  ClipboardCheckIcon,
   ClipboardListIcon,
   FileClockIcon,
   LayoutDashboardIcon,
@@ -32,6 +33,7 @@ const groups: PortalNavGroup[] = [
       { to: '/admin/schools', label: 'Schools', icon: BuildingIcon },
       { to: '/admin/students', label: 'Students', icon: UsersIcon },
       { to: '/admin/analytics', label: 'Engagement', icon: BarChart3Icon },
+      { to: '/admin/reviews', label: 'Programme reviews', icon: ClipboardCheckIcon },
       { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon },
       { to: '/admin/tickets', label: 'Feedback', icon: LifeBuoyIcon }
     ]

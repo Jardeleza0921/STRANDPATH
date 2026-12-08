@@ -1,8 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeftIcon, LifeBuoyIcon } from 'lucide-react';
+import {
+  CheckCircle2Icon,
+  ChevronLeftIcon,
+  ClockIcon,
+  FileTextIcon,
+  LifeBuoyIcon,
+  PaperclipIcon,
+  XIcon
+} from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
-import { ProgrammeActivity } from '../../types/api';
+import { ProgrammeActivity, SubmissionDetail } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import {
   Alert,
@@ -12,56 +20,144 @@ import {
   Field,
   LoadingBlock,
   PageHeader,
-  ScoreBar,
   TextArea
 } from '../../components/ui/Primitives';
+import { ATTACHMENT_LIMITS, isAllowedAttachmentType } from '../../../shared/program.js';
+import { activityStatusMeta, formatFileSize } from '../../lib/programUi';
+
+interface ActivityResponse {
+  activity: ProgrammeActivity;
+  submission: SubmissionDetail | null;
+  program: { id: number; name: string; progress: { completed: number; total: number; percent: number } };
+}
+
+interface PendingAttachment {
+  name: string;
+  type: string;
+  size: number;
+  data: string;
+}
+
+const READ_ONLY = ['submitted', 'under_review', 'completed'];
 
 export function ActivityPage() {
   const { id = '' } = useParams();
   const [activity, setActivity] = useState<ProgrammeActivity | null>(null);
+  const [submission, setSubmission] = useState<SubmissionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [reflection, setReflection] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
+  const [keepExistingAttachment, setKeepExistingAttachment] = useState(true);
   const [responses, setResponses] = useState<Record<number, number>>({});
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ checkScore: number | null; checkFeedback: string | null; alternatives: { id: number; title: string; tier: string }[] } | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [alternativeMessage, setAlternativeMessage] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
+  const apply = (data: ActivityResponse) => {
+    setActivity(data.activity);
+    setSubmission(data.submission);
+    setAnswer(data.submission?.answer ?? data.activity.reflection ?? '');
+    setKeepExistingAttachment(Boolean(data.submission?.attachment));
+    if (data.submission?.attachment) setAttachment(null);
+  };
+
+  const load = () => {
+    setError(null);
     api
-      .get<{ activity: ProgrammeActivity }>(`/program-activities/${id}`)
+      .get<ActivityResponse>(`/program-activities/${id}`)
       .then((data) => {
-        setActivity(data.activity);
-        setReflection(data.activity.reflection ?? '');
+        apply(data);
         if (data.activity.status !== 'completed') {
           api.post(`/program-activities/${id}/start`).catch(() => undefined);
         }
       })
       .catch((err) => setError(errorMessage(err)));
-  }, [id]);
+  };
 
-  if (error) return <div className="px-4 py-10 sm:px-8"><ErrorState message={error} /></div>;
+  useEffect(load, [id]);
+
+  const steps = useMemo(() => (activity ? activity.instructions.split('\n').filter(Boolean) : []), [activity]);
+
+  if (error) {
+    return (
+      <div className="px-4 py-10 sm:px-8">
+        <ErrorState message={error} onRetry={load} />
+      </div>
+    );
+  }
   if (!activity) return <LoadingBlock label="Loading activity…" />;
 
-  const steps = activity.instructions.split('\n').filter(Boolean);
-  const completed = activity.status === 'completed';
+  const status = activity.status;
+  const meta = activityStatusMeta[status];
+  const readOnly = READ_ONLY.includes(status);
+  const needsRevision = status === 'needs_revision';
+  const canSubmitText = answer.trim().length >= 20;
+  const existingAttachment = submission?.attachment ?? null;
 
-  const complete = async () => {
-    setBusy(true);
-    setSubmitError(null);
-    try {
-      const payload: Record<string, unknown> = { reflection };
-      if (activity.check && activity.check.length) {
-        payload.responses = activity.check.map((_, index) => responses[index]);
+  const pickFile = (file: File | null) => {
+    setActionError(null);
+    if (!file) return;
+    if (!isAllowedAttachmentType(file.type)) {
+      setActionError('Attach a PDF, PNG, JPEG, WebP image or plain text file.');
+      return;
+    }
+    if (file.size > ATTACHMENT_LIMITS.maxBytes) {
+      setActionError('Attachments must be 2 MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setActionError('The file could not be read. Choose it again.');
+        return;
       }
-      const data = await api.post<typeof result>(`/program-activities/${id}/complete`, payload);
-      setResult(data);
-      const refreshed = await api.get<{ activity: ProgrammeActivity }>(`/program-activities/${id}`);
-      setActivity(refreshed.activity);
+      setAttachment({ name: file.name, type: file.type, size: file.size, data: reader.result });
+      setKeepExistingAttachment(false);
+    };
+    reader.onerror = () => setActionError('The file could not be read. Choose it again.');
+    reader.readAsDataURL(file);
+  };
+
+  const attachmentPayload = () => {
+    if (attachment) return attachment;
+    if (!keepExistingAttachment) return null;
+    return undefined;
+  };
+
+  const send = async (mode: 'draft' | 'submit') => {
+    setBusy(mode);
+    setActionError(null);
+    setMessage(null);
+    try {
+      const body: Record<string, unknown> = {
+        answer,
+        attachment: attachmentPayload()
+      };
+      if (activity.check && activity.check.length) {
+        body.responses = activity.check.map((_, index) => responses[index] ?? null);
+      }
+      const data = await api.post<{
+        submission: SubmissionDetail;
+        status: string;
+        checkScore: number | null;
+        checkFeedback: string | null;
+      }>(`/program-activities/${id}/${mode}`, body);
+      setSubmission(data.submission);
+      setConfirming(false);
+      setMessage(
+        mode === 'draft'
+          ? 'Draft saved. It does not count as complete until you submit it and a reviewer approves it.'
+          : `${data.checkFeedback ? `${data.checkFeedback} ` : ''}Submitted for review. Your progress updates when a reviewer approves the work.`
+      );
+      const refreshed = await api.get<ActivityResponse>(`/program-activities/${id}`);
+      apply(refreshed);
     } catch (err) {
-      setSubmitError(errorMessage(err));
+      setActionError(errorMessage(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -84,7 +180,7 @@ export function ActivityPage() {
     <div className="mx-auto max-w-[800px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <Link to="/app/program" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
         <ChevronLeftIcon className="h-4 w-4" aria-hidden />
-        Back to programme
+        Back to Improvement Program
       </Link>
 
       <PageHeader
@@ -92,11 +188,35 @@ export function ActivityPage() {
         title={activity.title}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            {completed && <Chip tone="success">Completed {formatDate(activity.completedAt)}</Chip>}
-            {!completed && activity.status === 'in_progress' && <Chip tone="brand">In progress</Chip>}
+            <Chip tone={meta.tone}>{meta.label}</Chip>
+            {activity.strandSlug && <Chip>Strand {activity.strandSlug.toUpperCase()}</Chip>}
+            <span className="text-[12.5px] text-muted">{meta.description}</span>
           </span>
         }
       />
+
+      {message && (
+        <div className="mt-4">
+          <Alert tone="success">{message}</Alert>
+        </div>
+      )}
+      {actionError && (
+        <div className="mt-4">
+          <Alert tone="danger">{actionError}</Alert>
+        </div>
+      )}
+
+      {submission?.feedback && (needsRevision || status === 'completed') && (
+        <div className="mt-4">
+          <Alert tone={needsRevision ? 'warn' : 'success'} title={needsRevision ? 'Reviewer feedback — revision needed' : 'Reviewer feedback'}>
+            <p className="whitespace-pre-wrap">{submission.feedback}</p>
+            <p className="mt-1 text-[11.5px] opacity-80">
+              {submission.reviewerName ?? 'Reviewer'}
+              {submission.reviewedAt ? ` · ${formatDate(submission.reviewedAt, true)}` : ''}
+            </p>
+          </Alert>
+        </div>
+      )}
 
       <Card className="mt-6 p-6">
         <h2 className="text-[15px] font-semibold text-ink">What this activity develops</h2>
@@ -108,7 +228,7 @@ export function ActivityPage() {
             </li>
           ))}
         </ul>
-        <h2 className="mt-6 text-[15px] font-semibold text-ink">Steps</h2>
+        <h2 className="mt-6 text-[15px] font-semibold text-ink">Instructions</h2>
         <ol className="mt-2 space-y-2 text-[13.5px] leading-relaxed text-ink">
           {steps.map((step, index) => (
             <li key={index} className="flex gap-2.5">
@@ -118,26 +238,30 @@ export function ActivityPage() {
           ))}
         </ol>
         <p className="mt-5 rounded-md bg-canvas px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-          <span className="font-medium text-ink">Completion criteria:</span> {activity.completionCriteria}
+          <span className="font-medium text-ink">Submission requirements:</span> {activity.completionCriteria}
         </p>
       </Card>
 
       {activity.check && activity.check.length > 0 && (
         <Card className="mt-5 p-6">
-          <h2 className="text-[15px] font-semibold text-ink">Knowledge check (optional feedback)</h2>
-          <p className="mt-1 text-[12.5px] text-muted">
-            This is not a grade. It shows whether the idea landed; if not, you will be offered a simpler alternative.
+          <h2 className="text-[15px] font-semibold text-ink">Self-check (optional)</h2>
+          <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+            This is not a grade and it does not decide your review. It is a quick way to notice whether the idea
+            landed before you submit.
           </p>
           <ol className="mt-4 space-y-5">
             {activity.check.map((question, qIndex) => (
               <li key={question.prompt}>
-                <fieldset>
+                <fieldset disabled={readOnly}>
                   <legend className="text-[13.5px] font-medium text-ink">
                     {qIndex + 1}. {question.prompt}
                   </legend>
                   <div className="mt-2 space-y-1.5">
                     {question.options.map((option, oIndex) => (
-                      <label key={option} className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2 text-[13px] text-ink hover:border-ink/25">
+                      <label
+                        key={option}
+                        className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2 text-[13px] text-ink hover:border-ink/25"
+                      >
                         <input
                           type="radio"
                           name={`check-${qIndex}`}
@@ -157,65 +281,159 @@ export function ActivityPage() {
       )}
 
       <Card className="mt-5 p-6">
-        <h2 className="text-[15px] font-semibold text-ink">Your reflection</h2>
-        <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-          Write at least a couple of sentences on what you did and what you noticed. This is stored with the activity and
-          counts as completion; it is visible to you and authorised guidance staff.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-semibold text-ink">Your work</h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+              Write your response and attach evidence if the activity asks for it. Saving a draft keeps the work
+              private to you. Submitting sends it to an authorised reviewer.
+            </p>
+          </div>
+          {submission && (
+            <div className="text-right text-[11.5px] text-faint">
+              <p>Attempt {submission.revision || 1}</p>
+              {submission.submittedAt && <p>Submitted {formatDate(submission.submittedAt, true)}</p>}
+              {submission.reviewedAt && <p>Reviewed {formatDate(submission.reviewedAt, true)}</p>}
+            </div>
+          )}
+        </div>
+
         <div className="mt-3">
-          <Field label="Reflection" htmlFor="reflection" hint="20 characters minimum.">
+          <Field label="Your answer" htmlFor="answer" hint="At least 20 characters to submit for review.">
             <TextArea
-              id="reflection"
-              value={reflection}
-              onChange={(e) => setReflection(e.target.value)}
-              placeholder="What did you try? What worked? What would you do differently next time?"
-              disabled={busy}
+              id="answer"
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              placeholder="What did you do? What did you notice? What would you change next time?"
+              disabled={readOnly || busy !== null}
+              className="min-h-[160px]"
             />
           </Field>
+          <p className="mt-1 text-[11px] text-faint">{answer.trim().length} characters</p>
         </div>
 
-        {submitError && <div className="mt-3"><Alert tone="danger">{submitError}</Alert></div>}
+        <div className="mt-4">
+          <p className="text-[12.5px] font-medium text-ink">Attachment (optional)</p>
+          <p className="mt-0.5 text-[11.5px] text-muted">PDF, PNG, JPEG, WebP or TXT · up to 2 MB.</p>
 
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button onClick={complete} disabled={busy || reflection.trim().length < 20}>
-            {busy ? 'Saving…' : completed ? 'Update completion record' : 'Mark activity complete'}
-          </Button>
-          <Button variant="secondary" onClick={requestAlternative}>
-            <LifeBuoyIcon className="h-4 w-4" aria-hidden />
-            Request an alternative
-          </Button>
+          {attachment ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink">
+                <PaperclipIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                <span className="truncate">{attachment.name}</span>
+                <span className="text-[11px] text-faint">{formatFileSize(attachment.size)}</span>
+              </span>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachment(null);
+                    if (fileInput.current) fileInput.current.value = '';
+                  }}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted hover:text-ink"
+                >
+                  <XIcon className="h-3.5 w-3.5" aria-hidden /> Remove
+                </button>
+              )}
+            </div>
+          ) : existingAttachment && keepExistingAttachment ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2">
+              <a
+                href={existingAttachment.data}
+                download={existingAttachment.name}
+                className="flex min-w-0 items-center gap-2 text-[12.5px] text-brand hover:text-brand-dark"
+              >
+                <FileTextIcon className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="truncate">{existingAttachment.name}</span>
+                <span className="text-[11px] text-faint">{formatFileSize(existingAttachment.size)}</span>
+              </a>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setKeepExistingAttachment(false)}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted hover:text-ink"
+                >
+                  <XIcon className="h-3.5 w-3.5" aria-hidden /> Remove
+                </button>
+              )}
+            </div>
+          ) : null}
+
+          {!readOnly && (
+            <div className="mt-2">
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ATTACHMENT_LIMITS.extensions.join(',')}
+                onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                disabled={busy !== null}
+                className="block w-full text-[12.5px] text-muted file:mr-3 file:rounded-md file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-ink"
+              />
+            </div>
+          )}
         </div>
+
+        {!readOnly && confirming && (
+          <div className="mt-4 rounded-lg border border-brand-edge bg-brand-soft px-4 py-3">
+            <p className="text-[13px] font-medium text-brand-dark">Submit this work for review?</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-brand-dark/80">
+              After submitting you cannot edit until a reviewer approves it or returns it with feedback.
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => send('submit')} disabled={busy !== null || !canSubmitText}>
+                {busy === 'submit' ? 'Submitting…' : 'Yes, submit for review'}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setConfirming(false)} disabled={busy !== null}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {!readOnly && !confirming && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button variant="secondary" onClick={() => send('draft')} disabled={busy !== null}>
+              {busy === 'draft' ? 'Saving…' : 'Save draft'}
+            </Button>
+            <Button onClick={() => setConfirming(true)} disabled={busy !== null || !canSubmitText}>
+              {needsRevision ? 'Review and resubmit' : 'Submit for review'}
+            </Button>
+            <Button variant="ghost" onClick={requestAlternative}>
+              <LifeBuoyIcon className="h-4 w-4" aria-hidden /> Request an alternative
+            </Button>
+          </div>
+        )}
+
+        {readOnly && (
+          <div className="mt-4">
+            <Alert
+              tone={status === 'completed' ? 'success' : 'info'}
+              title={
+                status === 'completed'
+                  ? 'Approved by a reviewer'
+                  : status === 'under_review'
+                    ? 'Under review'
+                    : 'Submitted — waiting for review'
+              }
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <ClockIcon className="h-4 w-4" aria-hidden />
+                {status === 'completed'
+                  ? 'This activity counts toward your programme progress.'
+                  : 'Your work is locked while it is reviewed. A reviewer can approve it or return it with feedback.'}
+              </span>
+            </Alert>
+          </div>
+        )}
+
         {alternativeMessage && <p className="mt-2 text-[12.5px] text-muted">{alternativeMessage}</p>}
       </Card>
 
-      {result && (
-        <div className="mt-5 space-y-3">
-          <Alert tone={result.checkScore === null || result.checkScore >= 60 ? 'success' : 'warn'} title="Recorded">
-            {result.checkFeedback ?? 'Your reflection has been recorded.'}
-          </Alert>
-          {result.alternatives.length > 0 && (
-            <Card className="p-5">
-              <p className="text-[13px] font-semibold text-ink">Alternative activities for this skill</p>
-              <ul className="mt-2 space-y-1.5 text-[13px] text-muted">
-                {result.alternatives.map((alternative) => (
-                  <li key={alternative.id}>
-                    {alternative.title} ({alternative.tier})
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-[12px] text-faint">
-                These are in the activity library but not in your sequence. Ask your guidance office to swap one in.
-              </p>
-            </Card>
-          )}
-        </div>
-      )}
-
-      {completed && activity.checkScore !== null && (
-        <div className="mt-4">
-          <p className="mb-1.5 text-[12px] text-muted">Knowledge check result: {activity.checkScore}%</p>
-          <ScoreBar percent={activity.checkScore} tone={activity.checkScore >= 60 ? 'success' : 'accent'} label="Knowledge check score" />
-        </div>
+      {needsRevision && (
+        <p className="mt-4 flex items-start gap-2 text-[12.5px] leading-relaxed text-muted">
+          <CheckCircle2Icon className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden />
+          Your returned work keeps its earlier attempts in the record. Edit your answer and resubmit when ready.
+        </p>
       )}
     </div>
   );

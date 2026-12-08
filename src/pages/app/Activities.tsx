@@ -8,12 +8,18 @@ import { Card, Chip, EmptyState, ErrorState, LoadingBlock, PageHeader, ScoreBar 
 
 const statusTone = {
   completed: 'success',
+  submitted: 'accent',
+  under_review: 'accent',
+  needs_revision: 'warn',
   in_progress: 'brand',
   not_started: 'neutral'
 } as const;
 
 const statusLabel = {
-  completed: 'Completed',
+  completed: 'Approved',
+  submitted: 'Submitted',
+  under_review: 'Under review',
+  needs_revision: 'Needs revision',
   in_progress: 'In progress',
   not_started: 'Not started'
 } as const;
@@ -42,6 +48,10 @@ export function Activities() {
 
   const activities = program?.activities ?? [];
   const completed = activities.filter((activity) => activity.status === 'completed').length;
+  const awaiting = activities.filter(
+    (activity) => activity.status === 'submitted' || activity.status === 'under_review'
+  ).length;
+  const revising = activities.filter((activity) => activity.status === 'needs_revision').length;
 
   return (
     <div className="mx-auto max-w-[960px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -87,12 +97,17 @@ export function Activities() {
                 <h2 className="mt-1 text-[16px] font-semibold text-ink">{program.name}</h2>
                 <p className="mt-1 text-[12.5px] text-muted">{program.goal}</p>
               </div>
-              <p className="text-[12.5px] tabular-nums text-muted">
-                {completed} of {activities.length} complete
-              </p>
+              <div className="text-right">
+                <p className="text-[12.5px] tabular-nums text-muted">
+                  {completed} of {activities.length} approved
+                </p>
+                <p className="mt-0.5 text-[11.5px] text-faint">
+                  {awaiting} awaiting review{revising ? ` · ${revising} needs revision` : ''}
+                </p>
+              </div>
             </div>
             <div className="mt-3">
-              <ScoreBar percent={program.progress.percent} tone="success" label="Programme activity completion" />
+              <ScoreBar percent={program.progress.percent} tone="success" label="Approved programme activities" />
             </div>
             {program.targetCategories.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -125,6 +140,7 @@ export function Activities() {
                           </div>
                           <p className="mt-1 text-[12px] leading-relaxed text-muted">
                             {activity.targetCategoryLabel} · {activity.type.replace(/_/g, ' ')} · level {activity.difficulty}
+                            {activity.strandSlug ? ` · ${activity.strandSlug.toUpperCase()}` : ''}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -139,7 +155,13 @@ export function Activities() {
                       <p className="mt-2 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{activity.instructions}</p>
 
                       <span className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-brand">
-                        {activity.status === 'completed' ? 'Review this activity' : 'Open activity'}
+                        {activity.status === 'completed'
+                          ? 'Review this activity'
+                          : activity.status === 'needs_revision'
+                            ? 'Read feedback and revise'
+                            : activity.status === 'not_started'
+                              ? 'Open activity'
+                              : 'Continue'}
                         <ArrowRightIcon className="h-3.5 w-3.5" aria-hidden />
                       </span>
                     </Link>
