@@ -2,6 +2,8 @@ import { all, get, run, tx, now, parseJson, audit, getSetting, setSetting } from
 import { HttpError } from '../http.js';
 import { CATEGORY_KEYS, CATEGORIES } from '../../shared/content.js';
 import { labelFor } from '../../shared/engine.js';
+import { MIN_COHORT_SIZE, redactFeedback, suppressionNote } from '../../shared/privacy.js';
+import { DEFAULT_REQUIREMENTS, normalizeRequirements } from '../../shared/certification.js';
 
 const ADMIN = { auth: true, roles: ['admin'] };
 const STAFF = { auth: true, roles: ['admin'] };
@@ -134,7 +136,32 @@ function validateQuestionnaire(db, questionnaireId) {
 }
 
 export function registerAdminRoutes(router, deps) {
-  const { db, supportTicketPayload, assessmentSummary, programPayload, submissionPayload, applyReview } = deps;
+  const { db } = deps;
+
+  /**
+   * Administrator view of a support conversation. The student's identity and
+   * account are intentionally absent; replies are delivered inside the thread.
+   */
+  function anonymousTicketPayload(ticket) {
+    return {
+      id: Number(ticket.id),
+      subject: redactFeedback(ticket.subject),
+      category: ticket.category,
+      status: ticket.status,
+      priority: ticket.priority,
+      createdAt: ticket.created_at,
+      updatedAt: ticket.updated_at,
+      messages: all(db, 'SELECT * FROM support_messages WHERE ticket_id = ? ORDER BY created_at, id', ticket.id).map(
+        (message) => ({
+          id: Number(message.id),
+          body: redactFeedback(message.body),
+          authorRole: message.author_role === 'student' ? 'student' : 'support',
+          authorName: message.author_role === 'student' ? 'Student' : 'STRANDPATH support',
+          createdAt: message.created_at
+        })
+      )
+    };
+  }
 
   /* ------------------------------------------------------------- overview */
 
@@ -144,93 +171,72 @@ export function registerAdminRoutes(router, deps) {
     const activeStudents = count(
       "SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND status = 'active' AND expired_at IS NULL"
     );
-    const expiredStudents = count(
-      "SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND expired_at IS NOT NULL"
-    );
+    const suspendedStudents = count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND status = 'suspended'");
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const activeUsers = {
+      daily: count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND last_login_at >= ?", dayAgo),
+      weekly: count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND last_login_at >= ?", weekAgo),
+      monthly: count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND last_login_at >= ?", monthAgo)
+    };
     const gradeDistribution = {};
     for (const grade of ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Not set']) {
-      gradeDistribution[grade] = grade === 'Not set'
+      const value = grade === 'Not set'
         ? count("SELECT COUNT(*) AS n FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.role = 'student' AND (p.grade_level IS NULL OR p.grade_level = '')")
         : count(
             "SELECT COUNT(*) AS n FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.role = 'student' AND p.grade_level = ?",
             grade
           );
+      // Small cohorts are hidden so a single student is not identifiable.
+      gradeDistribution[grade] = value >= MIN_COHORT_SIZE ? value : null;
     }
-    const verifiedStudents = count(
-      "SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND email_verified_at IS NOT NULL"
+    const schools = count(
+      "SELECT COUNT(DISTINCT school) AS n FROM profiles WHERE school IS NOT NULL AND TRIM(school) != ''"
     );
-    const suspendedStudents = count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND status = 'suspended'");
-    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const newStudents7d = count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND created_at >= ?", weekAgo);
-    const newStudents30d = count("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND created_at >= ?", monthAgo);
-    const postParticipants = count(
-      "SELECT COUNT(DISTINCT user_id) AS n FROM assessments WHERE status = 'submitted' AND type = 'post'"
-    );
-    const studentsWithPrograms = count("SELECT COUNT(DISTINCT user_id) AS n FROM programs");
-    const highPriorityTickets = count(
-      "SELECT COUNT(*) AS n FROM support_tickets WHERE priority = 'high' AND status IN ('open','in_review')"
-    );
+    const questionnairesPublished = count("SELECT COUNT(*) AS n FROM questionnaires WHERE status = 'active'");
+    const activitiesPublished = count('SELECT COUNT(*) AS n FROM activities WHERE active = 1');
     const submitted = count("SELECT COUNT(*) AS n FROM assessments WHERE status = 'submitted'");
     const pre = count("SELECT COUNT(*) AS n FROM assessments WHERE status = 'submitted' AND type = 'pre'");
     const post = count("SELECT COUNT(*) AS n FROM assessments WHERE status = 'submitted' AND type = 'post'");
-    const activePrograms = count("SELECT COUNT(*) AS n FROM programs WHERE status = 'active'");
-    const completedPrograms = count("SELECT COUNT(*) AS n FROM programs WHERE status = 'completed'");
-    const completedActivities = count("SELECT COUNT(*) AS n FROM program_activities WHERE status = 'completed'");
+    const certificates = count('SELECT COUNT(*) AS n FROM certificates');
+    const activeCertificates = count('SELECT COUNT(*) AS n FROM certificates WHERE revoked_at IS NULL');
+    const feedbackTotal = count('SELECT COUNT(*) AS n FROM feedback_entries');
+    const feedbackAverage = Number(get(db, 'SELECT AVG(rating) AS n FROM feedback_entries')?.n ?? 0);
     const openTickets = count("SELECT COUNT(*) AS n FROM support_tickets WHERE status IN ('open','in_review')");
-    const studentsWithPre = count(
-      "SELECT COUNT(DISTINCT user_id) AS n FROM assessments WHERE status = 'submitted' AND type = 'pre'"
-    );
-    const selected = count(
-      "SELECT COUNT(DISTINCT user_id) AS n FROM assessments WHERE selected_strand IS NOT NULL AND status = 'submitted'"
-    );
+    const recentLogs = all(
+      db,
+      `SELECT l.id, l.action, l.target, l.created_at, u.name AS actor FROM admin_logs l
+       LEFT JOIN users u ON u.id = l.actor_id
+       WHERE l.action NOT LIKE 'student.%' AND l.action NOT LIKE 'submission.%'
+       ORDER BY l.id DESC LIMIT 8`
+    ).map((l) => ({ id: Number(l.id), action: l.action, target: l.target, createdAt: l.created_at, actor: l.actor ?? 'system' }));
 
     return {
       body: {
         counts: {
           students,
           activeStudents,
-          verifiedStudents,
-          unverifiedStudents: students - verifiedStudents,
           suspendedStudents,
-          newStudents7d,
-          newStudents30d,
-          expiredStudents,
-          gradeDistribution,
-          postParticipants,
-          studentsWithPrograms,
-          highPriorityTickets,
+          schools,
+          questionnairesPublished,
+          activitiesPublished,
           submitted,
           pre,
           post,
-          activePrograms,
-          completedPrograms,
-          completedActivities,
+          certificates,
+          activeCertificates,
           openTickets,
-          assessmentCompletionRate: students ? Math.round((studentsWithPre / students) * 100) : 0,
-          selectionRate: studentsWithPre ? Math.round((selected / studentsWithPre) * 100) : 0
+          activeUsers,
+          gradeDistribution
         },
-        recentLogs: all(
-          db,
-          `SELECT l.id, l.action, l.target, l.created_at, u.name AS actor FROM admin_logs l
-           LEFT JOIN users u ON u.id = l.actor_id ORDER BY l.id DESC LIMIT 8`
-        ).map((l) => ({ id: Number(l.id), action: l.action, target: l.target, createdAt: l.created_at, actor: l.actor ?? 'system' })),
-        recentAssessments: all(
-          db,
-          `SELECT a.id, a.type, a.submitted_at, u.name AS student FROM assessments a JOIN users u ON u.id = a.user_id
-           WHERE a.status = 'submitted' ORDER BY a.submitted_at DESC LIMIT 6`
-        ).map((a) => ({ id: Number(a.id), type: a.type, submittedAt: a.submitted_at, student: a.student })),
-        recentRegistrations: all(
-          db,
-          `SELECT id, name, email, email_verified_at, created_at FROM users
-           WHERE role = 'student' ORDER BY created_at DESC, id DESC LIMIT 6`
-        ).map((u) => ({
-          id: Number(u.id),
-          name: u.name,
-          email: u.email,
-          verified: Boolean(u.email_verified_at),
-          createdAt: u.created_at
-        }))
+        feedback: { total: feedbackTotal, average: feedbackTotal ? Math.round(feedbackAverage * 10) / 10 : null },
+        recentLogs,
+        privacy: {
+          minimumCohort: MIN_COHORT_SIZE,
+          note:
+            'Only aggregate counts are shown. Individual student profiles, grades, answers, submissions, certificates and growth records are not available to administrators.'
+        }
       }
     };
   }, STAFF);
@@ -252,17 +258,13 @@ export function registerAdminRoutes(router, deps) {
       if (row.selected_strand) selectionDistribution[row.selected_strand] = (selectionDistribution[row.selected_strand] ?? 0) + 1;
     }
     const programs = all(db, 'SELECT status, COUNT(*) AS n FROM programs GROUP BY status');
-    const activities = all(
-      db,
-      `SELECT pa.status, COUNT(*) AS n FROM program_activities pa GROUP BY pa.status`
-    );
+    const activities = all(db, 'SELECT pa.status, COUNT(*) AS n FROM program_activities pa GROUP BY pa.status');
     const students = Number(get(db, "SELECT COUNT(*) AS n FROM users WHERE role = 'student'")?.n ?? 0);
     const preCount = Number(get(db, "SELECT COUNT(*) AS n FROM assessments WHERE status='submitted' AND type='pre'")?.n ?? 0);
     const postCount = Number(get(db, "SELECT COUNT(*) AS n FROM assessments WHERE status='submitted' AND type='post'")?.n ?? 0);
     const tasks = Number(get(db, 'SELECT COUNT(*) AS n FROM program_activities')?.n ?? 0);
-    const tasksDone = Number(get(db, 'SELECT COUNT(*) AS n FROM program_activities WHERE status = \'completed\'')?.n ?? 0);
+    const tasksDone = Number(get(db, "SELECT COUNT(*) AS n FROM program_activities WHERE status = 'completed'")?.n ?? 0);
 
-    // Aggregate dimension averages across each student's latest pre-assessment.
     const categoryTotals = new Map();
     for (const row of latest) {
       const result = parseJson(row.result, {});
@@ -279,7 +281,6 @@ export function registerAdminRoutes(router, deps) {
       percent: entry.n ? Math.round((entry.sum / entry.n) * 10) / 10 : 0
     }));
 
-    // Baseline versus follow-up, paired per student using the latest of each.
     const latestPost = all(
       db,
       `SELECT a.* FROM assessments a
@@ -312,9 +313,7 @@ export function registerAdminRoutes(router, deps) {
       delta: Math.round(((entry.after - entry.before) / entry.n) * 10) / 10
     }));
 
-    const assessed = Number(
-      get(db, "SELECT COUNT(DISTINCT user_id) AS n FROM assessments WHERE status='submitted' AND type='pre'")?.n ?? 0
-    );
+    const assessed = Number(get(db, "SELECT COUNT(DISTINCT user_id) AS n FROM assessments WHERE status='submitted' AND type='pre'")?.n ?? 0);
     const reassessed = Number(
       get(
         db,
@@ -332,6 +331,58 @@ export function registerAdminRoutes(router, deps) {
       )?.n ?? 0
     );
 
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const activeUsers = {
+      daily: Number(get(db, "SELECT COUNT(*) AS n FROM users WHERE role='student' AND last_login_at >= ?", dayAgo)?.n ?? 0),
+      weekly: Number(get(db, "SELECT COUNT(*) AS n FROM users WHERE role='student' AND last_login_at >= ?", weekAgo)?.n ?? 0),
+      monthly: Number(get(db, "SELECT COUNT(*) AS n FROM users WHERE role='student' AND last_login_at >= ?", monthAgo)?.n ?? 0)
+    };
+
+    const schoolRows = all(
+      db,
+      `SELECT p.school AS school, COUNT(DISTINCT u.id) AS students,
+              (SELECT COUNT(*) FROM assessments a JOIN profiles p2 ON p2.user_id = a.user_id
+                WHERE p2.school = p.school AND a.status = 'submitted') AS assessments
+       FROM users u JOIN profiles p ON p.user_id = u.id
+       WHERE u.role = 'student' AND p.school IS NOT NULL AND TRIM(p.school) != ''
+       GROUP BY p.school ORDER BY students DESC`
+    ).map((row) => ({
+      school: row.school,
+      students: Number(row.students) >= MIN_COHORT_SIZE ? Number(row.students) : null,
+      assessments: Number(row.students) >= MIN_COHORT_SIZE ? Number(row.assessments) : null
+    }));
+
+    const gradeEngagement = ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].map((grade) => {
+      const total = Number(
+        get(db, "SELECT COUNT(*) AS n FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.role='student' AND p.grade_level = ?", grade)?.n ?? 0
+      );
+      const assessedCount = Number(
+        get(
+          db,
+          `SELECT COUNT(DISTINCT a.user_id) AS n FROM assessments a JOIN profiles p ON p.user_id = a.user_id
+           WHERE a.status='submitted' AND p.grade_level = ?`,
+          grade
+        )?.n ?? 0
+      );
+      return {
+        gradeLevel: grade,
+        students: total >= MIN_COHORT_SIZE ? total : null,
+        assessed: total >= MIN_COHORT_SIZE ? assessedCount : null
+      };
+    });
+
+    const feedbackTotal = Number(get(db, 'SELECT COUNT(*) AS n FROM feedback_entries')?.n ?? 0);
+    const feedbackAverage = Number(get(db, 'SELECT AVG(rating) AS n FROM feedback_entries')?.n ?? 0);
+    const feedbackDistribution = [1, 2, 3, 4, 5].map((rating) => ({
+      rating,
+      count: Number(get(db, 'SELECT COUNT(*) AS n FROM feedback_entries WHERE rating = ?', rating)?.n ?? 0)
+    }));
+    const certificates = Number(get(db, 'SELECT COUNT(*) AS n FROM certificates')?.n ?? 0);
+    const activeCertificates = Number(get(db, 'SELECT COUNT(*) AS n FROM certificates WHERE revoked_at IS NULL')?.n ?? 0);
+    const technical = all(db, 'SELECT outcome, COUNT(*) AS n, AVG(latency_ms) AS latency FROM system_technical_log GROUP BY outcome');
+
     return {
       body: {
         students,
@@ -345,221 +396,86 @@ export function registerAdminRoutes(router, deps) {
         reassessmentRate: preCount ? Math.round((postCount / preCount) * 100) : 0,
         categoryAverages,
         postComparison,
-        engagement: { assessed, reassessed, withProgram, activePractice }
-      }
-    };
-  }, ADMIN);
-
-  /* -------------------------------------------------------------- students */
-
-  router.get('/api/admin/students', async ({ query }) => {
-    const search = (query.get('search') ?? '').trim();
-    const status = query.get('status') ?? '';
-    const page = Math.max(1, Number(query.get('page') ?? 1) || 1);
-    const pageSize = Math.min(100, Math.max(5, Number(query.get('pageSize') ?? 25) || 25));
-    const where = ["u.role = 'student'"];
-    const params = [];
-    if (status === 'active' || status === 'suspended') {
-      where.push('u.status = ?');
-      params.push(status);
-    }
-    if (search) {
-      where.push('(u.name LIKE ? OR u.email LIKE ? OR p.school LIKE ?)');
-      const like = `%${search}%`;
-      params.push(like, like, like);
-    }
-    const whereSql = where.join(' AND ');
-    const total = Number(get(db, `SELECT COUNT(*) AS n FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE ${whereSql}`, ...params)?.n ?? 0);
-    const rows = all(
-      db,
-      `SELECT u.id, u.name, u.email, u.status, u.email_verified_at, u.created_at, u.last_login_at, p.grade_level, p.school,
-              (SELECT COUNT(*) FROM assessments a WHERE a.user_id = u.id AND a.status='submitted') AS assessments,
-              (SELECT COUNT(*) FROM assessments a WHERE a.user_id = u.id AND a.selected_strand IS NOT NULL) AS selections,
-              (SELECT COUNT(*) FROM programs pr WHERE pr.user_id = u.id AND pr.status='active') AS programs
-       FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-       WHERE ${whereSql}
-       ORDER BY u.created_at DESC, u.id DESC
-       LIMIT ? OFFSET ?`,
-      ...params,
-      pageSize,
-      (page - 1) * pageSize
-    );
-    return {
-      body: {
-        pagination: { page, pageSize, total, pages: Math.max(1, Math.ceil(total / pageSize)) },
-        students: rows.map((row) => ({
-          id: Number(row.id),
-          name: row.name,
-          email: row.email,
-          status: row.status,
-          emailVerified: Boolean(row.email_verified_at),
-          gradeLevel: row.grade_level,
-          school: row.school,
-          createdAt: row.created_at,
-          lastLoginAt: row.last_login_at,
-          assessments: Number(row.assessments),
-          selections: Number(row.selections),
-          activePrograms: Number(row.programs)
-        }))
-      }
-    };
-  }, STAFF);
-
-  router.get('/api/admin/students/:id', async ({ params, user }) => {
-    const student = get(db, "SELECT id, name, email, role, status, created_at, last_login_at FROM users WHERE id = ? AND role = 'student'", Number(params.id));
-    if (!student) throw new HttpError(404, 'Student not found');
-    audit(db, user.id, 'student.record.view', `user:${student.id}`, { by: user.role });
-    const profile = get(db, 'SELECT * FROM profiles WHERE user_id = ?', student.id);
-    const assessments = all(db, 'SELECT * FROM assessments WHERE user_id = ? ORDER BY started_at DESC', student.id).map((a) =>
-      assessmentSummary(db, a)
-    );
-    const programs = all(db, 'SELECT * FROM programs WHERE user_id = ? ORDER BY created_at DESC', student.id).map((p) => {
-      const payload = programPayload(db, p);
-      return {
-        id: Number(p.id),
-        name: p.name,
-        status: p.status,
-        strand: p.strand_slug,
-        createdAt: p.created_at,
-        progress: payload.progress,
-        activities: payload.activities.map((activity) => ({
-          id: activity.id,
-          title: activity.title,
-          status: activity.status,
-          submittedAt: activity.submission?.submittedAt ?? null,
-          reviewedAt: activity.submission?.reviewedAt ?? null
-        }))
-      };
-    });
-    const submissions = all(
-      db,
-      'SELECT * FROM activity_submissions WHERE user_id = ? ORDER BY submitted_at DESC, updated_at DESC',
-      student.id
-    ).map((row) => submissionRow(row));
-    const tickets = all(db, 'SELECT * FROM support_tickets WHERE user_id = ? ORDER BY updated_at DESC', student.id).map((t) =>
-      supportTicketPayload(db, t)
-    );
-    return {
-      body: {
-        student: {
-          id: Number(student.id),
-          name: student.name,
-          email: student.email,
-          status: student.status,
-          createdAt: student.created_at,
-          lastLoginAt: student.last_login_at
+        engagement: { assessed, reassessed, withProgram, activePractice },
+        activeUsers,
+        schools: { total: schoolRows.length, rows: schoolRows },
+        gradeEngagement,
+        feedback: {
+          total: feedbackTotal,
+          average: feedbackTotal ? Math.round(feedbackAverage * 10) / 10 : null,
+          distribution: feedbackDistribution
         },
-        profile: profile
-          ? {
-              gradeLevel: profile.grade_level,
-              school: profile.school,
-              city: profile.city,
-              interests: profile.interests,
-              strengths: profile.strengths,
-              goals: profile.goals,
-              learningPreference: profile.learning_preference,
-              careerInterest: profile.career_interest,
-              selectedStrand: profile.selected_strand,
-              consentAt: profile.consent_at
-            }
-          : null,
-        assessments,
-        programs,
-        submissions,
-        tickets
+        certificates: { total: certificates, active: activeCertificates },
+        technical: technical.map((row) => ({
+          outcome: row.outcome,
+          count: Number(row.n),
+          averageLatencyMs: row.latency === null ? null : Math.round(Number(row.latency))
+        })),
+        privacy: {
+          minimumCohort: MIN_COHORT_SIZE,
+          note: suppressionNote()
+        }
       }
     };
-  }, STAFF);
-
-  router.patch('/api/admin/students/:id', async ({ params, body, user }) => {
-    const status = body.status;
-    if (!['active', 'suspended'].includes(status)) throw new HttpError(400, 'Status must be active or suspended');
-    const student = get(db, "SELECT * FROM users WHERE id = ? AND role = 'student'", Number(params.id));
-    if (!student) throw new HttpError(404, 'Student not found');
-    run(db, 'UPDATE users SET status = ? WHERE id = ?', status, student.id);
-    if (status === 'suspended') run(db, 'DELETE FROM sessions WHERE user_id = ?', student.id);
-    audit(db, user.id, 'student.status.change', `user:${student.id}`, { from: student.status, to: status });
-    return { body: { ok: true, status } };
   }, ADMIN);
 
-  /* ------------------------------------------------------------ submissions */
+  /* ------------------------------------------------ anonymous feedback */
 
-  function submissionRow(row) {
-    const student = get(db, 'SELECT id, name, email FROM users WHERE id = ?', row.user_id);
-    const activity = get(db, 'SELECT id, title FROM activities WHERE id = ?', row.activity_id);
-    const strand = get(db, 'SELECT code FROM strands WHERE slug = ?', row.strand_slug);
-    const program = get(db, 'SELECT * FROM programs WHERE id = ?', row.program_id);
-    return {
-      id: Number(row.id),
-      status: row.status,
-      revision: Number(row.revision),
-      student: { id: Number(student?.id ?? row.user_id), name: student?.name ?? 'Student', email: student?.email ?? '' },
-      activity: {
-        id: Number(row.activity_id),
-        programActivityId: Number(row.program_activity_id),
-        title: activity?.title ?? 'Activity',
-        strandSlug: row.strand_slug,
-        strandCode: strand?.code ?? String(row.strand_slug ?? '').toUpperCase()
-      },
-      program: {
-        id: Number(row.program_id),
-        name: program?.name ?? 'Programme',
-        progressPercent: program ? programPayload(db, program).progress.percent : 0
-      },
-      submittedAt: row.submitted_at,
-      reviewedAt: row.reviewed_at,
-      reviewerName: row.reviewer_name,
-      attachmentName: row.attachment_name,
-      feedback: row.feedback
-    };
-  }
-
-  router.get('/api/admin/submissions', async ({ query }) => {
-    const status = query.get('status') ?? '';
-    const where = ["status != 'draft'"];
-    const params = [];
-    if (status) {
-      where.push('status = ?');
-      params.push(status);
-    }
-    const rows = all(
-      db,
-      `SELECT * FROM activity_submissions WHERE ${where.join(' AND ')} ORDER BY submitted_at DESC, id DESC LIMIT 200`,
-      ...params
-    ).map((row) => submissionRow(row));
-    const count = (value) =>
-      Number(get(db, 'SELECT COUNT(*) AS n FROM activity_submissions WHERE status = ?', value)?.n ?? 0);
+  router.get('/api/admin/feedback', async () => {
+    const rows = all(db, 'SELECT * FROM feedback_entries ORDER BY created_at DESC, id DESC LIMIT 200');
+    const total = Number(get(db, 'SELECT COUNT(*) AS n FROM feedback_entries')?.n ?? 0);
+    const average = Number(get(db, 'SELECT AVG(rating) AS n FROM feedback_entries')?.n ?? 0);
     return {
       body: {
-        submissions: rows,
-        counts: {
-          submitted: count('submitted'),
-          underReview: count('under_review'),
-          needsRevision: count('needs_revision'),
-          approved: count('approved')
-        }
+        total,
+        average: total ? Math.round(average * 10) / 10 : null,
+        distribution: [1, 2, 3, 4, 5].map((rating) => ({
+          rating,
+          count: Number(get(db, 'SELECT COUNT(*) AS n FROM feedback_entries WHERE rating = ?', rating)?.n ?? 0)
+        })),
+        reviews: rows
+          .filter((row) => String(row.redacted_message ?? '').trim().length > 0)
+          .map((row) => ({
+            // No account id, name, email or device metadata is stored with feedback.
+            id: Number(row.id),
+            rating: Number(row.rating),
+            message: row.redacted_message,
+            createdAt: row.created_at
+          })),
+        note:
+          'Feedback is stored without a student identifier. Written reviews are redacted before they reach this page, and there is no lookup that can reveal an author.'
       }
     };
-  }, STAFF);
+  }, ADMIN);
 
-  router.get('/api/admin/submissions/:id', async ({ params }) => {
-    const row = get(db, 'SELECT * FROM activity_submissions WHERE id = ?', Number(params.id));
-    if (!row) throw new HttpError(404, 'Submission not found');
+  /* --------------------------------------------- technical/AI monitoring */
+
+  router.get('/api/admin/technical', async () => {
+    const rows = all(db, 'SELECT * FROM system_technical_log ORDER BY id DESC LIMIT 200');
+    const total = Number(get(db, 'SELECT COUNT(*) AS n FROM system_technical_log')?.n ?? 0);
+    const succeeded = Number(get(db, "SELECT COUNT(*) AS n FROM system_technical_log WHERE outcome = 'success'")?.n ?? 0);
+    const failed = Number(get(db, "SELECT COUNT(*) AS n FROM system_technical_log WHERE outcome = 'failure'")?.n ?? 0);
+    const latency = get(db, 'SELECT AVG(latency_ms) AS n FROM system_technical_log');
     return {
       body: {
-        submission: {
-          ...submissionRow(row),
-          answer: row.answer,
-          attachment: submissionPayload(db, row, { includeAttachment: true }).attachment,
-          events: submissionPayload(db, row, { includeAttachment: true }).events
-        }
+        totals: {
+          total,
+          succeeded,
+          failed,
+          averageLatencyMs: latency?.n === null || latency?.n === undefined ? null : Math.round(Number(latency.n))
+        },
+        // Technical metadata only. Student answers, prompts and reports are never logged.
+        events: rows.map((row) => ({
+          id: Number(row.id),
+          event: row.event,
+          outcome: row.outcome,
+          latencyMs: row.latency_ms === null ? null : Number(row.latency_ms),
+          createdAt: row.created_at
+        })),
+        note: 'Only technical metadata is recorded: event, outcome and latency. Student answers and AI prompts are never stored in this log.'
       }
     };
-  }, STAFF);
-
-  router.post('/api/admin/submissions/:id/review', async ({ params, body, user }) => {
-    return { body: applyReview(user, Number(params.id), body) };
-  }, STAFF);
+  }, ADMIN);
 
   /* --------------------------------------------------------- questionnaires */
 
@@ -568,6 +484,7 @@ export function registerAdminRoutes(router, deps) {
       id: Number(q.id),
       version: q.version,
       title: q.title,
+      gradeLevel: q.grade_level ?? null,
       status: q.status,
       validationStatus: q.validation_status ?? (q.status === 'active' ? 'published' : 'draft'),
       validatedAt: q.validated_at ?? null,
@@ -636,6 +553,7 @@ export function registerAdminRoutes(router, deps) {
           id: Number(q.id),
           version: q.version,
           title: q.title,
+          gradeLevel: q.grade_level ?? null,
           status: q.status,
           notes: q.notes,
           createdAt: q.created_at,
@@ -649,14 +567,19 @@ export function registerAdminRoutes(router, deps) {
   router.post('/api/admin/questionnaires', async ({ body, user }) => {
     const version = text(body.version, 'Version', { min: 1, max: 20 });
     const title = text(body.title, 'Title', { min: 3, max: 160 });
+    const gradeLevel = body.gradeLevel ? text(body.gradeLevel, 'Grade level', { min: 7, max: 8 }) : null;
+    if (gradeLevel && !['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].includes(gradeLevel)) {
+      throw new HttpError(400, 'Grade level must be Grade 6, 7, 8 or 9.');
+    }
     if (get(db, 'SELECT id FROM questionnaires WHERE version = ?', version)) throw new HttpError(409, 'That version already exists');
     const source = body.cloneFrom ? questionnaireRow(db, body.cloneFrom) : null;
     const id = tx(db, () => {
       const { id: newId } = run(
         db,
-        "INSERT INTO questionnaires (version, title, status, validation_status, notes, created_at) VALUES (?, ?, 'draft', 'draft', ?, ?)",
+        "INSERT INTO questionnaires (version, title, grade_level, status, validation_status, notes, created_at) VALUES (?, ?, ?, 'draft', 'draft', ?, ?)",
         version,
         title,
+        gradeLevel,
         body.notes ? text(body.notes, 'Notes', { max: 4000 }) : source?.notes ?? '',
         now()
       );
@@ -734,7 +657,13 @@ export function registerAdminRoutes(router, deps) {
       throw new HttpError(409, `This version has validation problems: ${result.problems.slice(0, 3).join(' ')}`);
     }
     tx(db, () => {
-      run(db, "UPDATE questionnaires SET status = 'archived' WHERE status = 'active'");
+      // Only the same grade's instrument is superseded. Activating a Grade 7
+      // revision must not archive the Grade 9 questionnaire.
+      run(
+        db,
+        "UPDATE questionnaires SET status = 'archived' WHERE status = 'active' AND COALESCE(grade_level, '') = COALESCE(?, '')",
+        q.grade_level ?? null
+      );
       run(db, "UPDATE questionnaires SET status = 'active', activated_at = ? WHERE id = ?", now(), q.id);
     });
     audit(db, user.id, 'questionnaire.activate', `questionnaire:${q.id}`, { version: q.version, enabled });
@@ -1090,9 +1019,9 @@ export function registerAdminRoutes(router, deps) {
     const status = query.get('status') ?? '';
     const rows = all(
       db,
-      `SELECT t.*, u.name AS student_name, u.email AS student_email,
+      `SELECT t.*,
               (SELECT COUNT(*) FROM support_messages m WHERE m.ticket_id = t.id) AS message_count
-       FROM support_tickets t JOIN users u ON u.id = t.user_id
+       FROM support_tickets t
        ${status ? 'WHERE t.status = ?' : ''}
        ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, t.updated_at DESC`,
       ...(status ? [status] : [])
@@ -1101,12 +1030,10 @@ export function registerAdminRoutes(router, deps) {
       body: {
         tickets: rows.map((t) => ({
           id: Number(t.id),
-          subject: t.subject,
+          subject: redactFeedback(t.subject),
           category: t.category,
           status: t.status,
           priority: t.priority,
-          studentName: t.student_name,
-          studentEmail: t.student_email,
           messageCount: Number(t.message_count),
           createdAt: t.created_at,
           updatedAt: t.updated_at
@@ -1118,9 +1045,8 @@ export function registerAdminRoutes(router, deps) {
   router.get('/api/admin/tickets/:id', async ({ params, user }) => {
     const ticket = get(db, 'SELECT * FROM support_tickets WHERE id = ?', Number(params.id));
     if (!ticket) throw new HttpError(404, 'Ticket not found');
-    const student = get(db, 'SELECT id, name, email FROM users WHERE id = ?', ticket.user_id);
     audit(db, user.id, 'ticket.view', `ticket:${ticket.id}`);
-    return { body: { ticket: { ...supportTicketPayload(db, ticket), student } } };
+    return { body: { ticket: anonymousTicketPayload(ticket) } };
   }, STAFF);
 
   router.patch('/api/admin/tickets/:id', async ({ params, body, user }) => {
@@ -1147,7 +1073,7 @@ export function registerAdminRoutes(router, deps) {
     values.push(ticket.id);
     run(db, `UPDATE support_tickets SET ${fields.join(', ')} WHERE id = ?`, ...values);
     audit(db, user.id, 'ticket.update', `ticket:${ticket.id}`, { fields: Object.keys(body) });
-    return { body: { ticket: supportTicketPayload(db, get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticket.id)) } };
+    return { body: { ticket: anonymousTicketPayload(get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticket.id)) } };
   }, STAFF);
 
   router.post('/api/admin/tickets/:id/messages', async ({ params, body, user }) => {
@@ -1165,7 +1091,7 @@ export function registerAdminRoutes(router, deps) {
     );
     run(db, "UPDATE support_tickets SET status = CASE WHEN status = 'open' THEN 'in_review' ELSE status END, updated_at = ? WHERE id = ?", now(), ticket.id);
     audit(db, user.id, 'ticket.reply', `ticket:${ticket.id}`);
-    return { body: { ticket: supportTicketPayload(db, get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticket.id)) } };
+    return { body: { ticket: anonymousTicketPayload(get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticket.id)) } };
   }, STAFF);
 
   /* --------------------------------------------------------------- settings */
@@ -1175,7 +1101,8 @@ export function registerAdminRoutes(router, deps) {
       settings: {
         retentionMonths: Number(getSetting(db, 'privacy.retentionMonths', 24)),
         supportEmail: getSetting(db, 'support.email', ''),
-        notice: getSetting(db, 'system.notice', '')
+        notice: getSetting(db, 'system.notice', ''),
+        requirements: normalizeRequirements(getSetting(db, 'graduation.requirements', DEFAULT_REQUIREMENTS))
       },
       questionnaire: get(db, "SELECT version, status, activated_at FROM questionnaires WHERE status='active'"),
       staff: all(db, "SELECT id, name, email, role FROM users WHERE role = 'admin' ORDER BY name")
@@ -1197,6 +1124,11 @@ export function registerAdminRoutes(router, deps) {
     if (body.notice !== undefined) {
       setSetting(db, 'system.notice', text(body.notice ?? '', 'Notice', { max: 500 }));
       changes.push('system.notice');
+    }
+    if (body.requirements !== undefined) {
+      if (!body.requirements || typeof body.requirements !== 'object') throw new HttpError(400, 'Requirements must be an object');
+      setSetting(db, 'graduation.requirements', normalizeRequirements(body.requirements));
+      changes.push('graduation.requirements');
     }
     if (!changes.length) throw new HttpError(400, 'Nothing to update');
     audit(db, user.id, 'settings.update', 'settings', { changes });
@@ -1225,26 +1157,4 @@ export function registerAdminRoutes(router, deps) {
     };
   }, ADMIN);
 
-  /* -------------------------------------------------------------- guidance */
-
-  router.get('/api/admin/guidance/queue', async () => {
-    const rows = all(
-      db,
-      `SELECT a.id, a.user_id, a.type, a.submitted_at, a.selected_strand, u.name AS student_name
-       FROM assessments a JOIN users u ON u.id = a.user_id
-       WHERE a.status = 'submitted' ORDER BY a.submitted_at DESC LIMIT 50`
-    );
-    return {
-      body: {
-        recent: rows.map((r) => ({
-          assessmentId: Number(r.id),
-          studentId: Number(r.user_id),
-          studentName: r.student_name,
-          type: r.type,
-          submittedAt: r.submitted_at,
-          selectedStrand: r.selected_strand
-        }))
-      }
-    };
-  }, STAFF);
 }

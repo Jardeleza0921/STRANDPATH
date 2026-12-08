@@ -19,8 +19,6 @@ interface TicketRow {
   category: string;
   status: SupportTicket['status'];
   priority: SupportTicket['priority'];
-  studentName: string;
-  studentEmail: string;
   messageCount: number;
   createdAt: string;
   updatedAt: string;
@@ -37,7 +35,7 @@ export function AdminTickets() {
   const [tickets, setTickets] = useState<TicketRow[] | null>(null);
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [ticket, setTicket] = useState<(SupportTicket & { student?: { id: number; name: string; email: string } }) | null>(null);
+  const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [reply, setReply] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -62,7 +60,7 @@ export function AdminTickets() {
       return;
     }
     api
-      .get<{ ticket: SupportTicket & { student?: { id: number; name: string; email: string } } }>(`/admin/tickets/${selectedId}`)
+      .get<{ ticket: SupportTicket }>(`/admin/tickets/${selectedId}`)
       .then((data) => setTicket(data.ticket))
       .catch((err) => setActionError(errorMessage(err)));
   }, [selectedId]);
@@ -73,7 +71,7 @@ export function AdminTickets() {
     setActionError(null);
     try {
       const data = await api.patch<{ ticket: SupportTicket }>(`/admin/tickets/${ticket.id}`, payload);
-      setTicket({ ...data.ticket, student: ticket.student });
+      setTicket(data.ticket);
       load();
     } catch (err) {
       setActionError(errorMessage(err));
@@ -88,7 +86,7 @@ export function AdminTickets() {
     setActionError(null);
     try {
       const data = await api.post<{ ticket: SupportTicket }>(`/admin/tickets/${ticket.id}/messages`, { body: reply });
-      setTicket({ ...data.ticket, student: ticket.student });
+      setTicket(data.ticket);
       setReply('');
       load();
     } catch (err) {
@@ -101,9 +99,9 @@ export function AdminTickets() {
   return (
     <div className="mx-auto max-w-[1150px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <PageHeader
-        eyebrow="Feedback and support"
-        title="Student feedback and support requests"
-        description="Everything students raise through the support form — assessment problems, technical issues, and general feedback — classified and tracked. Replies are visible to the student and recorded with your staff account."
+        eyebrow="Support inbox"
+        title="Student support requests"
+        description="Help requests students choose to send. The student's identity and account are not shown here, and replies are delivered inside the thread. Academic feedback is collected separately and anonymously."
         actions={
           <Select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter by status">
             <option value="">All statuses</option>
@@ -138,7 +136,7 @@ export function AdminTickets() {
                       <Chip tone={statusTone[row.status]}>{row.status.replace('_', ' ')}</Chip>
                     </div>
                     <p className="mt-1 text-[11.5px] text-muted">
-                      {row.studentName} · {row.category} · {formatDate(row.updatedAt)}
+                      Student · {row.category} · {formatDate(row.updatedAt)}
                     </p>
                     {row.priority === 'high' && <p className="mt-1 text-[11px] font-medium text-accent">High priority</p>}
                   </button>
@@ -156,7 +154,7 @@ export function AdminTickets() {
                   <div>
                     <h2 className="text-[16px] font-semibold text-ink">#{ticket.id} · {ticket.subject}</h2>
                     <p className="mt-0.5 text-[12px] text-muted">
-                      {ticket.student?.name} ({ticket.student?.email}) · {ticket.category} · opened {formatDate(ticket.createdAt, true)}
+                      Student · {ticket.category} · opened {formatDate(ticket.createdAt, true)}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -189,7 +187,7 @@ export function AdminTickets() {
                 </ul>
 
                 <div className="mt-4 border-t border-line pt-4">
-                  <label htmlFor="admin-reply" className="text-[12px] font-medium text-ink">Reply to the student</label>
+                  <label htmlFor="admin-reply" className="text-[12px] font-medium text-ink">Reply in this thread</label>
                   <TextArea
                     id="admin-reply"
                     className="mt-1.5 min-h-[90px]"

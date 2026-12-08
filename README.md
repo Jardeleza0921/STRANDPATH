@@ -35,10 +35,12 @@ There are exactly **two roles**:
 
 | Role | Capabilities |
 | --- | --- |
-| **Student** | Register, confirm grade, manage profile, complete assessments, view results, use AI Strand Assistance, explore strands and careers, follow a development programme, track progress, reassess, raise support requests. |
-| **Administrator** | Monitor aggregate system usage and statistics, manage and validate questionnaires, review assessment factors and scoring, publish validated questionnaire versions, review logs. Provisioned separately and securely. |
+| **Student** | Register, confirm grade, manage profile, complete assessments, view results, use AI Strand Assistance, explore strands and careers, follow a development programme, keep a private academic record, earn certificates and give anonymous feedback. |
+| **Administrator** | Manage and validate questionnaires, publish validated versions, configure completion requirements, read aggregate usage and effectiveness statistics, and read anonymised feedback and support requests. Provisioned separately and securely. |
 
 The Guidance Staff role has been removed entirely. Administrator accounts are never created by Google sign-up or student registration.
+
+**Student records are private by design.** No administrator route, page or export exposes an individual student's profile, grades, assessment answers, submissions, certificates, growth record or support identity. Administrators see counts and cohort summaries only, and groups smaller than 10 students are suppressed. Anonymous feedback never stores a student id or email, and free text is redacted before an administrator can read it. See [`docs/PRIVACY_AND_RECORDS.md`](docs/PRIVACY_AND_RECORDS.md).
 
 ## 4. Grade Lifecycle
 
@@ -53,11 +55,14 @@ The Guidance Staff role has been removed entirely. Administrator accounts are ne
 
 ## 5. Key Features
 
-- **Age-appropriate pre-assessment** using the active, published questionnaire version.
+- **Grade-personalised pre-assessment**: separate published questionnaire versions for Grades 6, 7, 8 and 9, with wording, length and complexity matched to the grade.
 - **Seven strand profiles** (STEM, ABM, HUMSS, GAS, ICT, Arts & Design, Sports) with subjects, skills, activities, college fields, career areas and considerations.
 - **AI Strand Assistance.** The final personalised guide after assessment. It explains results, strengths and recommended strands from the student's own records and a fixed, reviewed knowledge base. It does not invent scores, change results, or force a strand.
 - **Strand and career exploration** with comparison.
-- **Personalised development programme** generated from the student's biggest gaps, with reflections and optional knowledge checks.
+- **Personalised development programme** generated from the student's biggest gaps, with reflections, optional knowledge checks and automatic completion checks. Ordinary activities are never sent to an administrator for grading.
+- **Private academic record** owned by the student, with self-reported and school-verified labels that are never conflated, subject and period charts, and a Grades 6–9 growth timeline.
+- **Certificates** computed only from configured requirements, each with a unique code, public verification page, revocation support and a clear statement that it is not a DepEd diploma.
+- **Anonymous feedback** with star ratings and redacted free text; there is no author lookup.
 - **Post-assessment comparison** showing what changed.
 - **Progress and history** with dates, completion status and assessment records.
 - **Four colour themes**, each with light and dark modes.
@@ -67,7 +72,8 @@ The Guidance Staff role has been removed entirely. Administrator accounts are ne
 
 ```
 REGISTER → CONFIRM GRADE (6–9) → PRE-ASSESSMENT → RESULTS → AI STRAND ASSISTANCE
-        → STRAND & CAREER EXPLORATION → DEVELOPMENT PROGRAMME → PROGRESS → REASSESS
+        → STRAND & CAREER EXPLORATION → DEVELOPMENT PROGRAMME → PRIVATE GROWTH RECORD
+        → CERTIFICATE (when requirements are met) → REASSESS
 ```
 
 **Readiness** is computed from defined checkpoints. Completed activities without a knowledge check count as participation, not mastery. 100% means the STRANDPATH criteria are met; it is not an admission guarantee, a grade, or proof of competence.
@@ -99,13 +105,18 @@ Browser
 ├── shared/content.js                 strands, dimensions, activity library
 ├── shared/engine.js                  assessment scoring and strand matching
 ├── shared/grades.js                  Grade 6-9 scope and Grade 9 expiration
+├── shared/grade-levels.js            grade-specific questionnaire and stage rules
+├── shared/academics.js               private academic records and growth timeline
+├── shared/evaluation.js              automatic activity completion checks
+├── shared/certification.js           requirements, certificate codes, disclaimers
+├── shared/privacy.js                 cohort suppression and feedback redaction
 ├── src/development/                  pathways, readiness, next action
 ├── src/guidance/                     rule-based AI Strand Assistance
 └── src/lib/local/                    request handlers + localStorage store
 Optional Node API (server/)
 ├── routes/auth.js                    email/password, Google OAuth, sessions
-├── routes/admin.js                   questionnaires, validation, statistics
-└── SQLite database                   users, profiles, assessments, versions
+├── routes/admin.js                   questionnaires, aggregate statistics, anonymised feedback
+└── SQLite database                   users, profiles, assessments, academic records, certificates
 ```
 
 - **Routing.** `HashRouter` keeps deep links working on GitHub Pages, where the server cannot rewrite paths. `dist/404.html` covers direct path requests.
@@ -148,7 +159,7 @@ The published site has no server, so it ships two fixed demonstration accounts. 
 | Administrator | `admin@strandpath.demo` | `admin12345` |
 | Student | `student@strandpath.demo` | `student12345` |
 
-These credentials protect nothing: any visitor can read them in `src/lib/local/demoAccounts.ts`. The demo administrator only sees the accounts and results stored in the same browser, so treat its dashboard as a demonstration of the interface, not as school oversight. Anyone can still create their own student account from `/register`. Real administrator accounts with real separation exist only in the optional Node API, described next.
+These credentials protect nothing: any visitor can read them in `src/lib/local/demoAccounts.ts`. The demo administrator only sees aggregate counts from records stored in the same browser, and cannot open any individual student record, so treat its dashboard as a demonstration of the interface, not as school oversight. Anyone can still create their own student account from `/register`. Real administrator accounts with real separation exist only in the optional Node API, described next.
 
 ### Creating the administrator account (server mode)
 

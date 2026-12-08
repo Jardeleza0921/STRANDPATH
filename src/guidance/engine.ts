@@ -367,7 +367,7 @@ function buildCareers(
   }
 
   let targetStrand: StrandKnowledge | null = strands[0] ?? null;
-  let targetProgram: ProgramKnowledge | null = programs[0] ?? null;
+  const targetProgram: ProgramKnowledge | null = programs[0] ?? null;
   if (!targetStrand && targetProgram) {
     targetStrand = getStrand(targetProgram.strands[0]) ?? null;
   }

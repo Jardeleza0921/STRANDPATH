@@ -14,6 +14,28 @@ import {
   isAllowedAttachmentType
 } from '../shared/program.js';
 import { accountExpiration, canChangeGrade, enrollmentYear, normalizeGrade } from '../shared/grades.js';
+import { gradeStage, normalizeGradeLevel } from '../shared/grade-levels.js';
+import {
+  GRADE_LEVELS as ACADEMIC_GRADES,
+  GRADE_SOURCES,
+  SUBJECTS,
+  growthTimeline,
+  normalizeAcademicRecord,
+  recordAverage,
+  summarizeAcademics,
+  validateAcademicRecord
+} from '../shared/academics.js';
+import {
+  CERTIFICATE_DISCLAIMER,
+  CERTIFICATE_TITLE,
+  DEFAULT_REQUIREMENTS,
+  certificateStatus,
+  createCertificateCode,
+  evaluateCompletion,
+  normalizeRequirements
+} from '../shared/certification.js';
+import { evaluateSubmission } from '../shared/evaluation.js';
+import { maskName, redactFeedback } from '../shared/privacy.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { createMailer } from './mailer.js';
@@ -129,15 +151,116 @@ function questionnaireQuestions(db, questionnaireId) {
   );
 }
 
-function activeQuestionnaire(db) {
-  const q = get(db, "SELECT * FROM questionnaires WHERE status = 'active' LIMIT 1");
+function activeQuestionnaire(db, grade = null) {
+  const normalized = normalizeGradeLevel(grade);
+  let q = normalized
+    ? get(db, "SELECT * FROM questionnaires WHERE status = 'active' AND grade_level = ? LIMIT 1", normalized)
+    : null;
+  if (!q) q = get(db, "SELECT * FROM questionnaires WHERE status = 'active' AND grade_level IS NULL LIMIT 1");
+  if (!q) q = get(db, "SELECT * FROM questionnaires WHERE status = 'active' ORDER BY grade_level LIMIT 1");
   if (!q) throw new HttpError(503, 'No active questionnaire is configured.', { code: 'NO_QUESTIONNAIRE' });
+  const stage = gradeStage(q.grade_level ?? normalized ?? 'Grade 8');
   return {
     id: Number(q.id),
     version: q.version,
     title: q.title,
     notes: q.notes,
+    gradeLevel: q.grade_level,
+    stage: stage.stage,
+    intro: stage.intro,
+    readingLevel: stage.readingLevel,
     questions: questionnaireQuestions(db, q.id)
+  };
+}
+
+function academicPayload(row) {
+  return {
+    id: Number(row.id),
+    schoolYear: row.school_year,
+    gradeLevel: row.grade_level,
+    subject: row.subject,
+    firstGrading: row.first_grading === null ? null : Number(row.first_grading),
+    secondGrading: row.second_grading === null ? null : Number(row.second_grading),
+    thirdGrading: row.third_grading === null ? null : Number(row.third_grading),
+    fourthGrading: row.fourth_grading === null ? null : Number(row.fourth_grading),
+    finalGrade: row.final_grade === null ? null : Number(row.final_grade),
+    source: row.source,
+    verificationStatus: row.verification_status,
+    reference: row.reference,
+    average: recordAverage({
+      firstGrading: row.first_grading,
+      secondGrading: row.second_grading,
+      thirdGrading: row.third_grading,
+      fourthGrading: row.fourth_grading,
+      finalGrade: row.final_grade
+    }),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+/** The student's own completion state. Never exposed as an individual record to administrators. */
+function studentCompletion(db, userId) {
+  const requirements = normalizeRequirements(getSetting(db, 'graduation.requirements', DEFAULT_REQUIREMENTS));
+  const submittedQuestionnaires = Number(
+    get(db, "SELECT COUNT(*) AS n FROM assessments WHERE user_id = ? AND status = 'submitted'", userId)?.n ?? 0
+  );
+  const approvedActivities = Number(
+    get(db, "SELECT COUNT(*) AS n FROM activity_submissions WHERE user_id = ? AND status = 'approved'", userId)?.n ?? 0
+  );
+  const academicRecords = Number(get(db, 'SELECT COUNT(*) AS n FROM academic_records WHERE user_id = ?', userId)?.n ?? 0);
+  return evaluateCompletion({ submittedQuestionnaires, approvedActivities, academicRecords }, requirements);
+}
+
+function issueCertificate(db, user) {
+  const existing = get(
+    db,
+    'SELECT * FROM certificates WHERE user_id = ? AND revoked_at IS NULL ORDER BY issued_at DESC LIMIT 1',
+    user.id
+  );
+  if (existing) return existing;
+  const completion = studentCompletion(db, user.id);
+  if (!completion.met) return null;
+  const profile = getProfile(db, user.id);
+  const stamp = now();
+  const code = createCertificateCode(`${user.id}:${stamp}:${Math.random()}`);
+  const { id } = run(
+    db,
+    `INSERT INTO certificates (user_id, code, title, program, grade_level, requirements, issued_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    user.id,
+    code,
+    CERTIFICATE_TITLE,
+    `${profile?.gradeLevel ?? 'Grades 6-9'} STRANDPATH programme`,
+    profile?.gradeLevel ?? null,
+    JSON.stringify(completion.requirements),
+    stamp
+  );
+  run(
+    db,
+    'INSERT INTO certificate_events (certificate_id, action, note, created_at) VALUES (?, ?, ?, ?)',
+    id,
+    'issued',
+    'Requirements met from the student’s own approved records.',
+    stamp
+  );
+  return get(db, 'SELECT * FROM certificates WHERE id = ?', id);
+}
+
+function certificatePayload(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    code: row.code,
+    title: row.title,
+    program: row.program,
+    gradeLevel: row.grade_level,
+    requirements: parseJson(row.requirements, DEFAULT_REQUIREMENTS),
+    issuedAt: row.issued_at,
+    revokedAt: row.revoked_at,
+    status: certificateStatus(row),
+    verifyUrl: `/verify/${row.code}`,
+    disclaimer: CERTIFICATE_DISCLAIMER
   };
 }
 
@@ -460,11 +583,25 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
   router.get('/api/profile/export', async ({ user }) => {
     const assessments = all(db, 'SELECT id, type, status, started_at, submitted_at, result, selected_strand FROM assessments WHERE user_id = ? ORDER BY started_at', user.id);
+    const academicRecords = all(db, 'SELECT * FROM academic_records WHERE user_id = ? ORDER BY school_year, grade_level, subject', user.id);
+    const certificates = all(db, 'SELECT * FROM certificates WHERE user_id = ? ORDER BY issued_at DESC', user.id);
+    const submissions = all(db, 'SELECT * FROM activity_submissions WHERE user_id = ? ORDER BY created_at', user.id).map((row) => ({
+      id: Number(row.id),
+      status: row.status,
+      revision: Number(row.revision),
+      answer: row.answer,
+      feedback: row.feedback,
+      submittedAt: row.submitted_at,
+      reviewedAt: row.reviewed_at
+    }));
     return {
       body: {
         exportedAt: now(),
         account: publicUser(user),
         profile: getProfile(db, user.id),
+        academics: academicRecords.map(academicPayload),
+        certificates: certificates.map(certificatePayload),
+        submissions,
         assessments: assessments.map((a) => ({
           id: Number(a.id),
           type: a.type,
@@ -478,6 +615,191 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       }
     };
   }, { auth: true });
+
+  /* -------------------------------------------- student academic records */
+
+  router.get('/api/academics', async ({ user }) => {
+    const records = all(
+      db,
+      'SELECT * FROM academic_records WHERE user_id = ? ORDER BY school_year DESC, grade_level, subject',
+      user.id
+    ).map(academicPayload);
+    return {
+      body: {
+        records,
+        summary: summarizeAcademics(records),
+        subjects: SUBJECTS,
+        gradeLevels: ACADEMIC_GRADES,
+        sources: GRADE_SOURCES,
+        note: 'Only you can see these records. Self-reported grades are labelled; STRANDPATH never marks a student-entered grade as verified.'
+      }
+    };
+  }, { auth: true });
+
+  router.post('/api/academics', async ({ user, body }) => {
+    const problems = validateAcademicRecord(body);
+    if (problems.length) throw new HttpError(400, problems[0]);
+    const record = normalizeAcademicRecord(body);
+    const duplicate = get(
+      db,
+      `SELECT id FROM academic_records WHERE user_id = ? AND school_year = ? AND grade_level = ? AND subject = ?`,
+      user.id,
+      record.schoolYear,
+      record.gradeLevel,
+      record.subject
+    );
+    if (duplicate) throw new HttpError(409, 'You already recorded this subject for that school year and grade. Edit the existing record instead.');
+    const stamp = now();
+    const { id } = run(
+      db,
+      `INSERT INTO academic_records (user_id, school_year, grade_level, subject, first_grading, second_grading,
+         third_grading, fourth_grading, final_grade, source, verification_status, reference, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'self_reported', ?, ?, ?)`,
+      user.id,
+      record.schoolYear,
+      record.gradeLevel,
+      record.subject,
+      record.firstGrading,
+      record.secondGrading,
+      record.thirdGrading,
+      record.fourthGrading,
+      record.finalGrade,
+      record.source,
+      record.reference,
+      stamp,
+      stamp
+    );
+    return {
+      status: 201,
+      body: {
+        record: academicPayload(get(db, 'SELECT * FROM academic_records WHERE id = ?', id)),
+        note: 'Saved as self-reported. Only a school-issued verification process could change that label.'
+      }
+    };
+  }, { auth: true });
+
+  router.put('/api/academics/:id', async ({ user, params, body }) => {
+    const existing = get(db, 'SELECT * FROM academic_records WHERE id = ? AND user_id = ?', Number(params.id), user.id);
+    if (!existing) throw new HttpError(404, 'Academic record not found');
+    const problems = validateAcademicRecord(body);
+    if (problems.length) throw new HttpError(400, problems[0]);
+    const record = normalizeAcademicRecord(body);
+    // Verification state is never writable by the student or an administrator.
+    run(
+      db,
+      `UPDATE academic_records SET school_year = ?, grade_level = ?, subject = ?, first_grading = ?, second_grading = ?,
+         third_grading = ?, fourth_grading = ?, final_grade = ?, source = ?, reference = ?, updated_at = ?
+       WHERE id = ? AND user_id = ?`,
+      record.schoolYear,
+      record.gradeLevel,
+      record.subject,
+      record.firstGrading,
+      record.secondGrading,
+      record.thirdGrading,
+      record.fourthGrading,
+      record.finalGrade,
+      record.source,
+      record.reference,
+      now(),
+      existing.id,
+      user.id
+    );
+    return { body: { record: academicPayload(get(db, 'SELECT * FROM academic_records WHERE id = ?', existing.id)) } };
+  }, { auth: true });
+
+  router.delete('/api/academics/:id', async ({ user, params }) => {
+    const existing = get(db, 'SELECT * FROM academic_records WHERE id = ? AND user_id = ?', Number(params.id), user.id);
+    if (!existing) throw new HttpError(404, 'Academic record not found');
+    run(db, 'DELETE FROM academic_records WHERE id = ? AND user_id = ?', existing.id, user.id);
+    return { body: { ok: true } };
+  }, { auth: true });
+
+  /* ------------------------------------------------ anonymous feedback */
+
+  router.post('/api/feedback', async ({ user, body }) => {
+    if (user.role !== 'student') throw new HttpError(403, 'Student feedback is collected from student accounts only.');
+    const rating = Number(body.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new HttpError(400, 'Choose a star rating from 1 to 5.');
+    const message = optionalStr(body.message, 2000) ?? '';
+    // No account id, name, email or request metadata is stored with feedback.
+    // Only the redacted text is kept, so raw free text that could contain a
+    // student's email, phone number or handle is never retained at rest.
+    const redacted = redactFeedback(message);
+    run(
+      db,
+      'INSERT INTO feedback_entries (rating, message, redacted_message, created_at) VALUES (?, ?, ?, ?)',
+      rating,
+      redacted,
+      redacted,
+      now()
+    );
+    return {
+      status: 201,
+      body: {
+        ok: true,
+        message:
+          'Thank you. Your rating and review are stored without your name or account, so administrators see only anonymous feedback.'
+      }
+    };
+  }, { auth: true });
+
+  /* --------------------------------------------------- certificates */
+
+  router.get('/api/certificates', async ({ user }) => {
+    const completion = studentCompletion(db, user.id);
+    const rows = all(db, 'SELECT * FROM certificates WHERE user_id = ? ORDER BY issued_at DESC', user.id);
+    return {
+      body: {
+        certificates: rows.map(certificatePayload),
+        completion,
+        disclaimer: CERTIFICATE_DISCLAIMER
+      }
+    };
+  }, { auth: true });
+
+  router.post('/api/certificates/issue', async ({ user }) => {
+    const completion = studentCompletion(db, user.id);
+    if (!completion.met) {
+      throw new HttpError(409, 'Complete every configured requirement before a certificate can be issued.');
+    }
+    const row = issueCertificate(db, user);
+    return { status: 201, body: { certificate: certificatePayload(row), completion } };
+  }, { auth: true });
+
+  router.post('/api/certificates/:id/revoke', async ({ user, params, body }) => {
+    const row = get(db, 'SELECT * FROM certificates WHERE id = ? AND user_id = ?', Number(params.id), user.id);
+    if (!row) throw new HttpError(404, 'Certificate not found');
+    if (row.revoked_at) return { body: { certificate: certificatePayload(row) } };
+    const reason = optionalStr(body.reason, 300) ?? 'Revoked by the certificate holder.';
+    run(db, 'UPDATE certificates SET revoked_at = ?, revoke_reason = ? WHERE id = ?', now(), reason, row.id);
+    run(db, 'INSERT INTO certificate_events (certificate_id, action, note, created_at) VALUES (?, ?, ?, ?)', row.id, 'revoked', reason, now());
+    return { body: { certificate: certificatePayload(get(db, 'SELECT * FROM certificates WHERE id = ?', row.id)) } };
+  }, { auth: true });
+
+  // Public verification returns no account, email or full name. The holder is masked.
+  router.get('/api/certificates/verify/:code', async ({ params }) => {
+    const row = get(db, 'SELECT * FROM certificates WHERE code = ?', String(params.code).toUpperCase());
+    if (!row) {
+      return { body: { status: 'not_found', valid: false, message: 'No STRANDPATH certificate matches that code.' } };
+    }
+    const holder = get(db, 'SELECT name FROM users WHERE id = ?', row.user_id);
+    return {
+      body: {
+        status: certificateStatus(row),
+        valid: certificateStatus(row) === 'valid',
+        certificate: {
+          title: row.title,
+          code: row.code,
+          program: row.program,
+          gradeLevel: row.grade_level,
+          issuedAt: row.issued_at,
+          revokedAt: row.revoked_at,
+          holder: maskName(holder?.name)
+        },
+        disclaimer: CERTIFICATE_DISCLAIMER
+      }
+    };
+  });
 
   /* -------------------------------------------------------- public content */
 
@@ -500,13 +822,17 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
     return { body: { fields, strands } };
   });
 
-  router.get('/api/questionnaire/active', async () => {
-    const questionnaire = activeQuestionnaire(db);
+  router.get('/api/questionnaire/active', async ({ query }) => {
+    const questionnaire = activeQuestionnaire(db, query.get('grade'));
     return {
       body: {
         version: questionnaire.version,
         title: questionnaire.title,
         notes: questionnaire.notes,
+        gradeLevel: questionnaire.gradeLevel,
+        stage: questionnaire.stage,
+        intro: questionnaire.intro,
+        readingLevel: questionnaire.readingLevel,
         algorithmVersion: ALGORITHM_VERSION,
         validationNotice: VALIDATION_NOTICE,
         categories: CATEGORY_KEYS.map((key) => ({ key, ...CATEGORIES[key] })),
@@ -531,7 +857,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
     if (existing) {
       return { body: { assessment: assessmentPayload(db, existing, { includeComparison: false }) } };
     }
-    const questionnaire = activeQuestionnaire(db);
+    const questionnaire = activeQuestionnaire(db, getProfile(db, user.id)?.gradeLevel);
     const { id } = run(
       db,
       `INSERT INTO assessments (user_id, type, questionnaire_id, algorithm_version, status, answers, started_at)
@@ -703,10 +1029,32 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       };
     }
 
+    // Student-private growth data. This is never joined into an administrator query.
+    const academicRecords = all(
+      db,
+      'SELECT * FROM academic_records WHERE user_id = ? ORDER BY school_year DESC, grade_level, subject',
+      user.id
+    ).map(academicPayload);
+    const completedRows = all(
+      db,
+      `SELECT pa.completed_at, a.title FROM program_activities pa
+       JOIN programs p ON p.id = pa.program_id JOIN activities a ON a.id = pa.activity_id
+       WHERE p.user_id = ? AND pa.status = 'completed' ORDER BY pa.completed_at DESC LIMIT 40`,
+      user.id
+    );
+    const certificates = all(db, 'SELECT * FROM certificates WHERE user_id = ? ORDER BY issued_at DESC', user.id);
+    const growth = growthTimeline({
+      records: academicRecords,
+      stageFor: gradeStage,
+      completedActivities: completedRows.map((row) => ({ gradeLevel: profile?.gradeLevel ?? null, title: row.title })),
+      assessments: submitted.map((row) => ({ gradeLevel: profile?.gradeLevel ?? null, type: row.type }))
+    });
+
     return {
       body: {
         user: publicUser(user),
         profile,
+        stage: gradeStage(profile?.gradeLevel),
         assessment: {
           preSubmitted: submitted.filter((a) => a.type === 'pre').length,
           postSubmitted: submitted.filter((a) => a.type === 'post').length,
@@ -718,6 +1066,11 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
         program: program ? programPayload(db, program) : null,
         reassessment,
         openTickets: Number(openTickets?.n ?? 0),
+        academics: summarizeAcademics(academicRecords),
+        academicRecords,
+        certificates: certificates.map(certificatePayload),
+        completion: studentCompletion(db, user.id),
+        growth
       }
     };
   }, { auth: true });
@@ -824,110 +1177,82 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       submissionId = inserted.id;
     }
 
-    addSubmissionEvent(submissionId, submit ? 'submitted' : 'draft_saved', user, null);
     let checkScore = null;
     let checkFeedback = null;
+
     if (submit) {
       const activity = get(db, 'SELECT check_questions FROM activities WHERE id = ?', row.activity_id);
       const check = parseJson(activity?.check_questions, null);
       const responses = Array.isArray(body.responses) ? body.responses : [];
-      if (Array.isArray(check) && check.length && responses.length === check.length) {
-        const correct = check.reduce((sum, question, index) => sum + (Number(responses[index]) === question.answer ? 1 : 0), 0);
-        checkScore = Math.round((correct / check.length) * 100);
-        checkFeedback =
-          checkScore >= 60
-            ? `Self-check: ${correct} of ${check.length} correct. The idea looks secure. This is feedback, not a grade.`
-            : `Self-check: ${correct} of ${check.length} correct. Review the explanations before you submit — this is feedback, not a grade.`;
+      // Completion is decided against the activity's configured requirements by
+      // the shared evaluator. No administrator reads the student's work.
+      const evaluation = evaluateSubmission({ answer, attachment: attachment ?? null, check, responses });
+      checkScore = evaluation.checkScore;
+      checkFeedback = evaluation.feedback;
+      const approved = evaluation.status === 'approved';
+      const reviewedAt = now();
+      tx(db, () => {
         run(
           db,
-          'UPDATE program_activities SET check_score = ?, response = ? WHERE id = ?',
+          `UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = NULL,
+             reviewer_name = 'Automatic completion check', feedback = ?, updated_at = ? WHERE id = ?`,
+          evaluation.status,
+          approved ? reviewedAt : null,
+          evaluation.feedback,
+          reviewedAt,
+          submissionId
+        );
+        run(
+          db,
+          'UPDATE program_activities SET status = ?, completed_at = ?, reflection = ?, check_score = ?, response = ? WHERE id = ?',
+          approved ? 'completed' : 'in_progress',
+          approved ? reviewedAt : null,
+          answer,
           checkScore,
           JSON.stringify(responses),
           row.id
         );
-      }
+        if (approved) {
+          const remaining = get(
+            db,
+            "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
+            row.program_id
+          );
+          run(
+            db,
+            'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?',
+            Number(remaining.n) === 0 ? 'completed' : 'active',
+            reviewedAt,
+            row.program_id
+          );
+          issueCertificate(db, user);
+        } else {
+          run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', reviewedAt, row.program_id);
+        }
+      });
+      addSubmissionEvent(
+        submissionId,
+        approved ? 'approved' : 'returned',
+        { id: null, role: 'system', name: 'Automatic completion check' },
+        evaluation.feedback
+      );
+    } else {
+      addSubmissionEvent(submissionId, 'draft_saved', user, null);
+      run(
+        db,
+        "UPDATE program_activities SET status = CASE WHEN status = 'completed' THEN status ELSE 'in_progress' END, started_at = COALESCE(started_at, ?) WHERE id = ?",
+        stamp,
+        row.id
+      );
+      run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', stamp, row.program_id);
     }
-    run(
-      db,
-      "UPDATE program_activities SET status = CASE WHEN status = 'completed' THEN status ELSE 'in_progress' END, started_at = COALESCE(started_at, ?) WHERE id = ?",
-      stamp,
-      row.id
-    );
-    run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', stamp, row.program_id);
+
     return {
       submission: submissionPayload(db, get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submissionId), {
         includeAttachment: true
       }),
       checkScore,
       checkFeedback
-    };
-  }
-
-  /** Reviewer decision. Only administrators reach this, via registerAdminRoutes. */
-  function applyReview(reviewer, submissionId, body) {
-    const decision = body.decision;
-    if (!['approved', 'needs_revision', 'under_review'].includes(decision)) {
-      throw new HttpError(400, 'Choose approve, return for revision, or start review.');
-    }
-    const submission = get(db, 'SELECT * FROM activity_submissions WHERE id = ?', Number(submissionId));
-    if (!submission) throw new HttpError(404, 'Submission not found');
-    if (submission.status === 'draft') throw new HttpError(409, 'This work has not been submitted yet.');
-    if (submission.status === 'approved') throw new HttpError(409, 'This submission is already approved.');
-    const feedback = typeof body.feedback === 'string' ? body.feedback.trim().slice(0, 2000) : '';
-    if (decision === 'needs_revision' && feedback.length < 5) {
-      throw new HttpError(400, 'Explain what needs to change before returning the work.');
-    }
-    const stamp = now();
-    if (decision === 'under_review') {
-      run(db, "UPDATE activity_submissions SET status = 'under_review', updated_at = ? WHERE id = ?", stamp, submission.id);
-      addSubmissionEvent(submission.id, 'review_started', reviewer, null);
-    } else {
-      tx(db, () => {
-        run(
-          db,
-          'UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = ?, reviewer_name = ?, feedback = ?, updated_at = ? WHERE id = ?',
-          decision,
-          stamp,
-          reviewer.id,
-          reviewer.name,
-          feedback || null,
-          stamp,
-          submission.id
-        );
-        run(
-          db,
-          "UPDATE program_activities SET status = ?, completed_at = ?, reflection = ? WHERE id = ?",
-          decision === 'approved' ? 'completed' : 'in_progress',
-          decision === 'approved' ? stamp : null,
-          submission.answer,
-          submission.program_activity_id
-        );
-        const remaining = get(
-          db,
-          "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
-          submission.program_id
-        );
-        run(
-          db,
-          'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?',
-          Number(remaining.n) === 0 ? 'completed' : 'active',
-          stamp,
-          submission.program_id
-        );
-      });
-      addSubmissionEvent(submission.id, decision === 'approved' ? 'approved' : 'returned', reviewer, feedback || null);
-    }
-    audit(
-      db,
-      reviewer.id,
-      decision === 'approved' ? 'submission.approve' : decision === 'needs_revision' ? 'submission.return' : 'submission.review.start',
-      'submission:' + submission.id,
-      { studentId: Number(submission.user_id) }
-    );
-    return {
-      submission: submissionPayload(db, get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submission.id), {
-        includeAttachment: true
-      })
     };
   }
 
@@ -1270,7 +1595,10 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
     assessmentSummary,
     supportTicketPayload,
     submissionPayload,
-    applyReview
+    academicPayload,
+    studentCompletion,
+    certificatePayload,
+    issueCertificate
   });
 
   /* ------------------------------------------------------------- dispatch */

@@ -149,8 +149,10 @@ export function ActivityPage() {
       setConfirming(false);
       setMessage(
         mode === 'draft'
-          ? 'Draft saved. It does not count as complete until you submit it and a reviewer approves it.'
-          : `${data.checkFeedback ? `${data.checkFeedback} ` : ''}Submitted for review. Your progress updates when a reviewer approves the work.`
+          ? 'Draft saved. It does not count as complete until you submit it and it passes the automatic completion check.'
+          : data.status === 'approved'
+            ? `${data.checkFeedback ? `${data.checkFeedback} ` : ''}Approved by the automatic completion check. It now counts toward your progress.`
+            : `${data.checkFeedback ? `${data.checkFeedback} ` : ''}Returned for revision. Read the check feedback, revise your work and resubmit.`
       );
       const refreshed = await api.get<ActivityResponse>(`/program-activities/${id}`);
       apply(refreshed);
@@ -208,12 +210,11 @@ export function ActivityPage() {
 
       {submission?.feedback && (needsRevision || status === 'completed') && (
         <div className="mt-4">
-          <Alert tone={needsRevision ? 'warn' : 'success'} title={needsRevision ? 'Reviewer feedback — revision needed' : 'Reviewer feedback'}>
+          <Alert tone={needsRevision ? 'warn' : 'success'} title={needsRevision ? 'Automatic check — revision needed' : 'Automatic completion check'}>
             <p className="whitespace-pre-wrap">{submission.feedback}</p>
-            <p className="mt-1 text-[11.5px] opacity-80">
-              {submission.reviewerName ?? 'Reviewer'}
-              {submission.reviewedAt ? ` · ${formatDate(submission.reviewedAt, true)}` : ''}
-            </p>
+            {submission.reviewedAt && (
+              <p className="mt-1 text-[11.5px] opacity-80">Checked {formatDate(submission.reviewedAt, true)}</p>
+            )}
           </Alert>
         </div>
       )}
@@ -286,20 +287,20 @@ export function ActivityPage() {
             <h2 className="text-[15px] font-semibold text-ink">Your work</h2>
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
               Write your response and attach evidence if the activity asks for it. Saving a draft keeps the work
-              private to you. Submitting sends it to an authorised reviewer.
+              private to you. Submitting runs the automatic completion check; only the result is recorded.
             </p>
           </div>
           {submission && (
             <div className="text-right text-[11.5px] text-faint">
               <p>Attempt {submission.revision || 1}</p>
               {submission.submittedAt && <p>Submitted {formatDate(submission.submittedAt, true)}</p>}
-              {submission.reviewedAt && <p>Reviewed {formatDate(submission.reviewedAt, true)}</p>}
+              {submission.reviewedAt && <p>Checked {formatDate(submission.reviewedAt, true)}</p>}
             </div>
           )}
         </div>
 
         <div className="mt-3">
-          <Field label="Your answer" htmlFor="answer" hint="At least 20 characters to submit for review.">
+          <Field label="Your answer" htmlFor="answer" hint="At least 40 characters, or attach a file that shows your work.">
             <TextArea
               id="answer"
               value={answer}
@@ -375,13 +376,13 @@ export function ActivityPage() {
 
         {!readOnly && confirming && (
           <div className="mt-4 rounded-lg border border-brand-edge bg-brand-soft px-4 py-3">
-            <p className="text-[13px] font-medium text-brand-dark">Submit this work for review?</p>
+            <p className="text-[13px] font-medium text-brand-dark">Submit this work for the completion check?</p>
             <p className="mt-0.5 text-[12px] leading-relaxed text-brand-dark/80">
-              After submitting you cannot edit until a reviewer approves it or returns it with feedback.
+              The check runs immediately. If it approves the work, the activity is complete and cannot be edited; if it returns the work, you can revise and resubmit.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Button size="sm" onClick={() => send('submit')} disabled={busy !== null || !canSubmitText}>
-                {busy === 'submit' ? 'Submitting…' : 'Yes, submit for review'}
+                {busy === 'submit' ? 'Submitting…' : 'Yes, submit for checking'}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => setConfirming(false)} disabled={busy !== null}>
                 Cancel
@@ -396,7 +397,7 @@ export function ActivityPage() {
               {busy === 'draft' ? 'Saving…' : 'Save draft'}
             </Button>
             <Button onClick={() => setConfirming(true)} disabled={busy !== null || !canSubmitText}>
-              {needsRevision ? 'Review and resubmit' : 'Submit for review'}
+              {needsRevision ? 'Review and resubmit' : 'Submit for checking'}
             </Button>
             <Button variant="ghost" onClick={requestAlternative}>
               <LifeBuoyIcon className="h-4 w-4" aria-hidden /> Request an alternative
@@ -410,17 +411,15 @@ export function ActivityPage() {
               tone={status === 'completed' ? 'success' : 'info'}
               title={
                 status === 'completed'
-                  ? 'Approved by a reviewer'
-                  : status === 'under_review'
-                    ? 'Under review'
-                    : 'Submitted — waiting for review'
+                  ? 'Approved by the automatic completion check'
+                  : 'Submitted'
               }
             >
               <span className="flex flex-wrap items-center gap-2">
                 <ClockIcon className="h-4 w-4" aria-hidden />
                 {status === 'completed'
                   ? 'This activity counts toward your programme progress.'
-                  : 'Your work is locked while it is reviewed. A reviewer can approve it or return it with feedback.'}
+                  : 'This submission is locked. Return to the Improvement Program to see its current state.'}
               </span>
             </Alert>
           </div>

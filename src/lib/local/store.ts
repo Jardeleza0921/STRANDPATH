@@ -27,13 +27,14 @@ function defaultSettings(): LocalSettingsRecord {
     retentionMonths: 24,
     supportEmail: 'support@strandpath.local',
     notice:
-      'This static build keeps every record in this browser only. Nothing is sent to a school database, and clearing browser data deletes it.'
+      'This static build keeps every record in this browser only. Nothing is sent to a school database, and clearing browser data deletes it.',
+    requirements: { questionnaires: 1, activities: 3, academicRecords: 0 }
   };
 }
 
 function emptyDatabase(): LocalDatabase {
   return {
-    version: 2,
+    version: 4,
     nextId: 1,
     users: [],
     profiles: {},
@@ -41,6 +42,9 @@ function emptyDatabase(): LocalDatabase {
     programs: [],
     submissions: [],
     submissionEvents: [],
+    academicRecords: [],
+    feedback: [],
+    certificates: [],
     tickets: [],
     notifications: [],
     settings: defaultSettings(),
@@ -55,19 +59,33 @@ export function readDb(): LocalDatabase {
     if (!raw) return emptyDatabase();
     const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
     const version = (parsed as { version?: number }).version;
-    // Version 1 databases are migrated in place: every existing record is kept
-    // and the new submission tables simply start empty.
-    if (!parsed || (version !== 1 && version !== 2)) return emptyDatabase();
+    // Earlier databases are migrated in place: every existing record is kept
+    // and the newer tables (submissions, academic records, certificates,
+    // anonymous feedback) simply start empty.
+    if (!parsed || ![1, 2, 3, 4].includes(Number(version))) return emptyDatabase();
+    const submissions = (Array.isArray(parsed.submissions) ? parsed.submissions : []).map((submission) => {
+      if (submission.status !== 'submitted' && submission.status !== 'under_review') return submission;
+      return {
+        ...submission,
+        status: 'needs_revision' as const,
+        feedback: 'Administrator review is no longer used. Submit this work again so the automatic completion check can approve it.',
+        reviewerName: null,
+        reviewedAt: null
+      };
+    });
     return {
       ...emptyDatabase(),
       ...parsed,
-      version: 2,
+      version: 4,
       users: Array.isArray(parsed.users) ? parsed.users : [],
       profiles: parsed.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {},
       assessments: Array.isArray(parsed.assessments) ? parsed.assessments : [],
       programs: Array.isArray(parsed.programs) ? parsed.programs : [],
-      submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+      submissions,
       submissionEvents: Array.isArray(parsed.submissionEvents) ? parsed.submissionEvents : [],
+      academicRecords: Array.isArray(parsed.academicRecords) ? parsed.academicRecords : [],
+      feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
+      certificates: Array.isArray(parsed.certificates) ? parsed.certificates : [],
       tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       settings: parsed.settings ?? defaultSettings(),

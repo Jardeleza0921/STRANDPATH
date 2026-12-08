@@ -7,6 +7,8 @@ interface Version {
   id: number;
   version: string;
   title: string;
+  gradeLevel?: string | null;
+  stage?: string;
   status: 'draft' | 'active' | 'archived';
   validationStatus?: string;
   validatedAt?: string | null;
@@ -55,7 +57,7 @@ export function AdminQuestionnaire() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [draftForm, setDraftForm] = useState({ version: '', title: '', cloneFrom: '' });
+  const [draftForm, setDraftForm] = useState({ version: '', title: '', gradeLevel: 'Grade 8', cloneFrom: '' });
   const [addJson, setAddJson] = useState(JSON.stringify(newQuestionExample, null, 2));
   const [busy, setBusy] = useState(false);
 
@@ -137,7 +139,7 @@ export function AdminQuestionnaire() {
                     <tr key={version.id} className={`border-b border-line/70 last:border-0 ${version.id === selectedId ? 'bg-brand-soft/40' : ''}`}>
                       <td className="px-4 py-3">
                         <button type="button" onClick={() => setSelectedId(version.id)} className="text-left">
-                          <p className="font-medium text-ink">v{version.version}</p>
+                          <p className="font-medium text-ink">v{version.version} {version.gradeLevel ? <span className="ml-1 text-[11px] font-normal text-brand">{version.gradeLevel}</span> : null}</p>
                           <p className="text-[11.5px] text-muted">{version.title}</p>
                         </button>
                       </td>
@@ -198,10 +200,11 @@ export function AdminQuestionnaire() {
                     api.post('/admin/questionnaires', {
                       version: draftForm.version,
                       title: draftForm.title,
+                      gradeLevel: draftForm.gradeLevel,
                       cloneFrom: draftForm.cloneFrom ? Number(draftForm.cloneFrom) : undefined
                     }),
                   'Draft version created.'
-                ).then(() => setDraftForm({ version: '', title: '', cloneFrom: '' }));
+                ).then(() => setDraftForm({ version: '', title: '', gradeLevel: draftForm.gradeLevel, cloneFrom: '' }));
               }}
             >
               <Field label="Version" htmlFor="new-version" required>
@@ -209,6 +212,13 @@ export function AdminQuestionnaire() {
               </Field>
               <Field label="Title" htmlFor="new-title" required>
                 <TextInput id="new-title" required value={draftForm.title} onChange={(e) => setDraftForm({ ...draftForm, title: e.target.value })} />
+              </Field>
+              <Field label="Grade level" htmlFor="new-grade">
+                <Select id="new-grade" value={draftForm.gradeLevel} onChange={(e) => setDraftForm({ ...draftForm, gradeLevel: e.target.value })}>
+                  {['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].map((grade) => (
+                    <option key={grade} value={grade}>{grade}</option>
+                  ))}
+                </Select>
               </Field>
               <Field label="Clone from" htmlFor="clone-from">
                 <Select id="clone-from" value={draftForm.cloneFrom} onChange={(e) => setDraftForm({ ...draftForm, cloneFrom: e.target.value })}>

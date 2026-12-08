@@ -12,27 +12,27 @@ export const activityStatusMeta: Record<ActivityStatus, { label: string; tone: T
   in_progress: {
     label: 'In progress',
     tone: 'brand',
-    description: 'Your draft is saved. Submit when the work is ready for review.'
+    description: 'Your draft is saved. Submit when the work is ready for the completion check.'
   },
   submitted: {
     label: 'Submitted',
     tone: 'accent',
-    description: 'Waiting for a reviewer. You can still read your work.'
+    description: 'This older submission was waiting for administrator review. Submit it again for the automatic check.'
   },
   under_review: {
     label: 'Under review',
     tone: 'accent',
-    description: 'A reviewer has opened your submission.'
+    description: 'This older submission was awaiting review. Submit it again for the automatic check.'
   },
   needs_revision: {
     label: 'Needs revision',
     tone: 'warn',
-    description: 'Read the reviewer feedback, revise your work and resubmit.'
+    description: 'Read the automatic check feedback, revise your work and resubmit.'
   },
   completed: {
     label: 'Approved',
     tone: 'success',
-    description: 'A reviewer approved this work. It counts toward your programme.'
+    description: 'This work passed the automatic completion check. It counts toward your programme.'
   }
 };
 

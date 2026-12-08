@@ -1,4 +1,5 @@
 import { QUESTIONNAIRE_V1, STRANDS, ACTIVITIES } from '../shared/content.js';
+import { GRADE_LEVELS, questionnaireForGrade } from '../shared/grade-levels.js';
 import { openDb, now, get, run, tx } from './db.js';
 import { hashPassword, passwordProblems } from './auth.js';
 
@@ -52,6 +53,65 @@ function seedQuestionnaire(db) {
       });
     });
   });
+}
+
+function insertQuestionnaire(db, questionnaire, gradeLevel, status) {
+  if (get(db, 'SELECT id FROM questionnaires WHERE version = ?', questionnaire.version)) return;
+  tx(db, () => {
+    const { id } = run(
+      db,
+      'INSERT INTO questionnaires (version, title, grade_level, status, notes, created_at, activated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      questionnaire.version,
+      questionnaire.title,
+      gradeLevel,
+      status,
+      questionnaire.notes,
+      now(),
+      status === 'active' ? now() : null
+    );
+    questionnaire.questions.forEach((q, index) => {
+      const question = run(
+        db,
+        `INSERT INTO questions (questionnaire_id, code, section, dimension, prompt, helper, kind, max_choices, weight, enabled, order_index, validation_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        id,
+        q.code,
+        q.section,
+        q.dimension ?? null,
+        q.prompt,
+        q.helper ?? '',
+        q.kind,
+        q.maxChoices ?? null,
+        q.weight ?? 1,
+        index + 1,
+        q.validationStatus ?? 'technical-draft'
+      );
+      q.options.forEach((option, optionIndex) => {
+        run(
+          db,
+          'INSERT INTO question_options (question_id, code, label, hint, scores, order_index) VALUES (?, ?, ?, ?, ?, ?)',
+          question.id,
+          option.code,
+          option.label,
+          option.hint ?? null,
+          JSON.stringify(option.scores ?? {}),
+          optionIndex + 1
+        );
+      });
+    });
+  });
+}
+
+/**
+ * One published questionnaire per grade. Versions are distinct (6.0-9.0), so
+ * an edit to the Grade 6 instrument never changes what a Grade 9 student sees.
+ * The original 1.0 version stays as the universal fallback for accounts whose
+ * grade is not set yet.
+ */
+function seedGradeQuestionnaires(db) {
+  for (const gradeLevel of GRADE_LEVELS) {
+    insertQuestionnaire(db, questionnaireForGrade(QUESTIONNAIRE_V1, gradeLevel), gradeLevel, 'active');
+  }
 }
 
 function seedStrands(db) {
@@ -109,7 +169,8 @@ function seedSettings(db) {
   const defaults = {
     'privacy.retentionMonths': 24,
     'support.email': 'guidance@strandpath.local',
-    'system.notice': ''
+    'system.notice': '',
+    'graduation.requirements': { questionnaires: 1, activities: 3, academicRecords: 0 }
   };
   for (const [key, value] of Object.entries(defaults)) {
     if (!get(db, 'SELECT key FROM settings WHERE key = ?', key)) {
@@ -154,6 +215,7 @@ function provisionAccount(db, { name, email, password, role }) {
  */
 export function seed(db, options = {}) {
   seedQuestionnaire(db);
+  seedGradeQuestionnaires(db);
   seedStrands(db);
   seedActivities(db);
   seedSettings(db);

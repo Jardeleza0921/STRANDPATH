@@ -8,6 +8,7 @@ interface SettingsData {
     retentionMonths: number;
     supportEmail: string;
     notice: string;
+    requirements: { questionnaires: number; activities: number; academicRecords: number };
   };
   questionnaire: { version: string; status: string; activated_at: string | null } | null;
   staff: { id: number; name: string; email: string; role: string }[];
@@ -87,6 +88,45 @@ export function AdminSettings() {
           <div className="mt-4">
             <Field label="Notice shown in the admin area" htmlFor="notice" hint="Optional. For example, a data-privacy contact or review deadline.">
               <TextArea id="notice" className="min-h-[80px]" value={form.notice} onChange={(e) => setForm({ ...form, notice: e.target.value })} />
+            </Field>
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="text-[15px] font-semibold text-ink">Completion requirements</h2>
+          <p className="mt-1 text-[12px] text-muted">
+            A student's certificate is calculated from these values and their own approved records. Students cannot mark a requirement complete by hand.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <Field label="Questionnaires" htmlFor="req-questionnaires" hint="Submitted assessments required">
+              <TextInput
+                id="req-questionnaires"
+                type="number"
+                min={0}
+                max={20}
+                value={form.requirements.questionnaires}
+                onChange={(e) => setForm({ ...form, requirements: { ...form.requirements, questionnaires: Number(e.target.value) } })}
+              />
+            </Field>
+            <Field label="Approved activities" htmlFor="req-activities" hint="Completion-checked programme activities">
+              <TextInput
+                id="req-activities"
+                type="number"
+                min={0}
+                max={100}
+                value={form.requirements.activities}
+                onChange={(e) => setForm({ ...form, requirements: { ...form.requirements, activities: Number(e.target.value) } })}
+              />
+            </Field>
+            <Field label="Academic records" htmlFor="req-academics" hint="Student-recorded subject grades">
+              <TextInput
+                id="req-academics"
+                type="number"
+                min={0}
+                max={40}
+                value={form.requirements.academicRecords}
+                onChange={(e) => setForm({ ...form, requirements: { ...form.requirements, academicRecords: Number(e.target.value) } })}
+              />
             </Field>
           </div>
         </Card>

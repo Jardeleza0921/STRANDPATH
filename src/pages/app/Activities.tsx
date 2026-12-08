@@ -48,9 +48,6 @@ export function Activities() {
 
   const activities = program?.activities ?? [];
   const completed = activities.filter((activity) => activity.status === 'completed').length;
-  const awaiting = activities.filter(
-    (activity) => activity.status === 'submitted' || activity.status === 'under_review'
-  ).length;
   const revising = activities.filter((activity) => activity.status === 'needs_revision').length;
 
   return (
@@ -102,7 +99,7 @@ export function Activities() {
                   {completed} of {activities.length} approved
                 </p>
                 <p className="mt-0.5 text-[11.5px] text-faint">
-                  {awaiting} awaiting review{revising ? ` · ${revising} needs revision` : ''}
+                  {revising ? `${revising} needs revision` : 'All caught up'}
                 </p>
               </div>
             </div>

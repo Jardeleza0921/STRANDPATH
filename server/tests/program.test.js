@@ -12,7 +12,7 @@ import { calculateProgress } from '../../shared/program.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-program-'));
 const db = openDb(join(dir, 'program.db'));
-seed(db, { adminName: 'Review Admin', adminEmail: 'admin@program.local', adminPassword: 'ReviewPass#123' });
+seed(db, { adminName: 'Content Admin', adminEmail: 'admin@program.local', adminPassword: 'ReviewPass#123' });
 
 const mailer = {
   config: { configured: false, appBaseUrl: '' },
@@ -59,12 +59,13 @@ function client() {
   };
 }
 
-const questionnaire = await (async () => {
-  const res = await client().request('GET', '/api/questionnaire/active');
+async function questionnaireFor(grade) {
+  const res = await client().request('GET', `/api/questionnaire/active?grade=${encodeURIComponent(grade)}`);
+  assert.equal(res.status, 200);
   return res.body;
-})();
+}
 
-function answersFor() {
+function answersFor(questionnaire) {
   const answers = {};
   for (const question of questionnaire.questions) {
     answers[question.code] =
@@ -89,15 +90,44 @@ async function registerStudent(email, grade = 'Grade 8') {
   return { client: c, id: res.body.user.id, profile: res.body.profile };
 }
 
-async function completePreAssessment(c, strandSlug) {
+async function completePreAssessment(c, strandSlug, grade = 'Grade 8') {
+  const questionnaire = await questionnaireFor(grade);
   const start = await c.request('POST', '/api/assessments', { type: 'pre' });
   assert.equal(start.status, 201);
   const id = start.body.assessment.id;
-  const submit = await c.request('POST', `/api/assessments/${id}/submit`, { answers: answersFor() });
+  assert.equal(start.body.assessment.questionnaireVersion, grade === 'Grade 6' ? '6.0' : grade === 'Grade 7' ? '7.0' : grade === 'Grade 9' ? '9.0' : '8.0');
+  const submit = await c.request('POST', `/api/assessments/${id}/submit`, { answers: answersFor(questionnaire) });
   assert.equal(submit.status, 200);
   const select = await c.request('POST', `/api/assessments/${id}/selection`, { strandSlug });
   assert.equal(select.status, 200);
   return id;
+}
+
+let adminPassword = 'ReviewPass#123';
+
+async function adminClient() {
+  const admin = client();
+  let login = await admin.request('POST', '/api/auth/login', {
+    email: 'admin@program.local',
+    password: adminPassword
+  });
+  if (login.status === 401 && adminPassword !== 'ReviewPass#456') {
+    adminPassword = 'ReviewPass#456';
+    login = await admin.request('POST', '/api/auth/login', {
+      email: 'admin@program.local',
+      password: adminPassword
+    });
+  }
+  assert.equal(login.status, 200);
+  if (login.body.user.mustChangePassword) {
+    const changed = await admin.request('POST', '/api/auth/password', {
+      currentPassword: adminPassword,
+      newPassword: 'ReviewPass#456'
+    });
+    assert.equal(changed.status, 200);
+    adminPassword = 'ReviewPass#456';
+  }
+  return admin;
 }
 
 /* ------------------------------------------------------------- content checks */
@@ -110,28 +140,47 @@ test('every supported strand has a meaningful set of strand-specific activities'
     assert.ok(categories.size >= 2, `${strand.code} activities must cover at least two dimensions`);
     assert.ok(activities.every((activity) => activity.instructions.length > 60));
   }
-  // Dimension-first activities must never claim a strand.
-  const stranded = ACTIVITIES.filter((activity) => activity.strand !== undefined && !STRANDS.some((s) => s.slug === activity.strand));
+  const stranded = ACTIVITIES.filter(
+    (activity) => activity.strand !== undefined && !STRANDS.some((strand) => strand.slug === activity.strand)
+  );
   assert.equal(stranded.length, 0);
 });
 
-test('progress never counts drafts or pending work as complete, and empty programmes are 0%', () => {
+test('progress never counts drafts or returned work as complete, and empty programmes are 0%', () => {
   const empty = calculateProgress([]);
   assert.equal(empty.percent, 0);
   assert.equal(empty.hasActivities, false);
   const pending = calculateProgress(['submitted', 'in_progress', 'needs_revision', 'under_review']);
   assert.equal(pending.completed, 0);
   assert.equal(pending.percent, 0);
-  assert.equal(pending.awaitingReview, 2);
-  const mixed = calculateProgress(['submitted', 'completed', 'completed', 'in_progress']);
+  const mixed = calculateProgress(['needs_revision', 'completed', 'completed', 'in_progress']);
   assert.equal(mixed.completed, 2);
   assert.equal(mixed.percent, 50);
-  assert.equal(mixed.remaining, 2);
+});
+
+/* ------------------------------------------------------------- questionnaires */
+
+test('each grade has its own published questionnaire version and length', async () => {
+  const six = await questionnaireFor('Grade 6');
+  const seven = await questionnaireFor('Grade 7');
+  const eight = await questionnaireFor('Grade 8');
+  const nine = await questionnaireFor('Grade 9');
+  assert.equal(six.version, '6.0');
+  assert.equal(seven.version, '7.0');
+  assert.equal(eight.version, '8.0');
+  assert.equal(nine.version, '9.0');
+  assert.equal(six.questions.length, 10);
+  assert.equal(seven.questions.length, 14);
+  assert.equal(nine.questions.length, 20);
+  assert.match(six.title, /Exploration/);
+  assert.match(nine.title, /Preparation/);
+  assert.ok(new Set(six.questions.map((q) => q.code)).size < new Set(nine.questions.map((q) => q.code)).size);
 });
 
 /* ------------------------------------------------------------- the workflow */
 
 let student;
+let otherStudent;
 let assessmentId;
 let program;
 
@@ -139,22 +188,19 @@ test('a student with a stored grade but no confirmation timestamp can confirm th
   student = await registerStudent('confirm@program.local', 'Grade 8');
   assert.ok(student.profile.gradeConfirmedAt);
 
-  // Reproduce an account migrated from an earlier build: valid grade, no stamp.
   db.prepare('UPDATE profiles SET grade_confirmed_at = NULL WHERE user_id = ?').run(student.id);
   const me = await student.client.request('GET', '/api/auth/me');
   assert.equal(me.body.profile.gradeLevel, 'Grade 8');
   assert.equal(me.body.profile.gradeConfirmedAt, null);
 
   const confirm = await student.client.request('PUT', '/api/profile', {
-    name: `Student confirm`,
+    name: 'Student confirm',
     gradeLevel: 'Grade 8',
     school: 'Sample High School'
   });
   assert.equal(confirm.status, 200);
   assert.ok(confirm.body.profile.gradeConfirmedAt, 'confirming the same grade must store a timestamp');
-
-  const accessed = await student.client.request('GET', '/api/dashboard');
-  assert.equal(accessed.status, 200);
+  assert.equal((await student.client.request('GET', '/api/dashboard')).status, 200);
 });
 
 test('programme activities come from the selected strand only', async () => {
@@ -195,15 +241,17 @@ test('a draft saves, survives re-login, and does not count as complete', async (
   assert.equal(current.body.program.progress.inProgress, 1);
 });
 
-test('submitting requires real work, validates attachments, and persists', async () => {
-  const activity = program.activities[0];
+test('submitting validates work, attachments and the activity self-check', async () => {
+  const activity = program.activities.find((row) => row.check?.length) ?? null;
+  assert.ok(activity, 'the ICT programme includes an activity with a self-check');
+
   const short = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
     answer: 'too short'
   });
   assert.equal(short.status, 400);
 
   const badType = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
-    answer: 'A complete answer that is long enough to be reviewed properly.',
+    answer: 'A complete answer that is long enough to be checked automatically.',
     attachment: {
       name: 'malware.exe',
       type: 'application/x-msdownload',
@@ -214,7 +262,7 @@ test('submitting requires real work, validates attachments, and persists', async
   assert.equal(badType.status, 400);
 
   const tooLarge = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
-    answer: 'A complete answer that is long enough to be reviewed properly.',
+    answer: 'A complete answer that is long enough to be checked automatically.',
     attachment: {
       name: 'scan.pdf',
       type: 'application/pdf',
@@ -224,8 +272,16 @@ test('submitting requires real work, validates attachments, and persists', async
   });
   assert.equal(tooLarge.status, 400);
 
-  const submitted = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
+  const incompleteCheck = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
+    answer: 'I built the page and tested it at phone width, but I skipped the self-check questions.'
+  });
+  assert.equal(incompleteCheck.status, 200);
+  assert.equal(incompleteCheck.body.submission.status, 'needs_revision');
+  assert.match(incompleteCheck.body.submission.feedback, /self-check/i);
+
+  const passed = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
     answer: 'I built the page, tested it at phone width, and fixed the overflow I found.',
+    responses: activity.check.map((question) => question.answer),
     attachment: {
       name: 'evidence.txt',
       type: 'text/plain',
@@ -233,146 +289,206 @@ test('submitting requires real work, validates attachments, and persists', async
       data: 'data:text/plain;base64,aGVsbG8gd29ybGQ='
     }
   });
-  assert.equal(submitted.status, 200);
-  assert.equal(submitted.body.submission.status, 'submitted');
-
-  // A second submission while waiting for review is refused.
-  const duplicate = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
-    answer: 'I am trying to submit the same activity twice before a review decision.'
-  });
-  assert.equal(duplicate.status, 409);
-
-  const reopened = await student.client.request('GET', `/api/program-activities/${activity.id}`);
-  assert.equal(reopened.body.submission.status, 'submitted');
-  assert.equal(reopened.body.submission.attachment.name, 'evidence.txt');
-
-  const current = await student.client.request('GET', '/api/programs/current');
-  assert.equal(current.body.program.progress.completed, 0);
-  assert.equal(current.body.program.progress.submitted, 1);
-  assert.equal(current.body.program.progress.percent, 0);
-});
-
-test('a student cannot read or write another student’s programme activity', async () => {
-  const other = await registerStudent('other@program.local');
-  await completePreAssessment(other.client, 'sports');
-  const otherProgram = (await other.client.request('POST', '/api/programs/generate', {})).body.program;
-  assert.ok(otherProgram.activities.every((activity) => activity.strandSlug === 'sports'));
-
-  const peek = await other.client.request('GET', `/api/program-activities/${program.activities[0].id}`);
-  assert.equal(peek.status, 404);
-  const hijack = await other.client.request('POST', `/api/program-activities/${program.activities[0].id}/submit`, {
-    answer: 'Trying to submit work on another student account, which must not be possible.'
-  });
-  assert.equal(hijack.status, 404);
-
-  const mySubmissions = (await student.client.request('GET', '/api/programs/current')).body.program.activities[0];
-  assert.ok(mySubmissions.submission, 'the owner still sees their own submission');
-});
-
-test('students cannot approve their own work or approve anyone else’s', async () => {
-  const own = await student.client.request('GET', '/api/programs/current');
-  const submission = own.body.program.activities.find((activity) => activity.submission?.status === 'submitted').submission;
-
-  const selfApprove = await student.client.request('POST', `/api/admin/submissions/${submission.id}/review`, {
-    decision: 'approved'
-  });
-  assert.equal(selfApprove.status, 403);
-
-  const queue = await student.client.request('GET', '/api/admin/submissions');
-  assert.equal(queue.status, 403);
-
-  const anonymous = await client().request('POST', `/api/admin/submissions/${submission.id}/review`, {
-    decision: 'approved'
-  });
-  assert.equal(anonymous.status, 401);
-});
-
-test('an administrator reviews within their scope and approval updates progress', async () => {
-  const admin = client();
-  const login = await admin.request('POST', '/api/auth/login', {
-    email: 'admin@program.local',
-    password: 'ReviewPass#123'
-  });
-  assert.equal(login.status, 200);
-  await admin.request('POST', '/api/auth/password', {
-    currentPassword: 'ReviewPass#123',
-    newPassword: 'ReviewPass#456'
-  });
-
-  const queue = await admin.request('GET', '/api/admin/submissions?status=submitted');
-  assert.equal(queue.status, 200);
-  const target = queue.body.submissions.find((row) => row.student.id === student.id);
-  assert.ok(target, 'the reviewer sees the student submission');
-
-  const detail = await admin.request('GET', `/api/admin/submissions/${target.id}`);
-  assert.equal(detail.status, 200);
-  assert.match(detail.body.submission.answer, /phone width/);
-  assert.equal(detail.body.submission.attachment.name, 'evidence.txt');
-
-  const started = await admin.request('POST', `/api/admin/submissions/${target.id}/review`, {
-    decision: 'under_review'
-  });
-  assert.equal(started.body.submission.status, 'under_review');
-
-  const approved = await admin.request('POST', `/api/admin/submissions/${target.id}/review`, {
-    decision: 'approved',
-    feedback: 'Concrete evidence and a clear fix.'
-  });
-  assert.equal(approved.body.submission.status, 'approved');
+  assert.equal(passed.status, 200);
+  assert.equal(passed.body.submission.status, 'approved');
+  assert.equal(passed.body.submission.revision, 2);
+  assert.ok(passed.body.submission.reviewedAt);
+  assert.match(passed.body.submission.feedback, /completion|self-check/i);
+  assert.equal(passed.body.submission.attachment.name, 'evidence.txt');
 
   const after = await student.client.request('GET', '/api/programs/current');
   assert.equal(after.body.program.progress.completed, 1);
-  assert.equal(after.body.program.activities[0].status, 'completed');
-  assert.match(after.body.program.activities[0].submission.feedback, /Concrete evidence/);
+  assert.equal(
+    after.body.program.activities.find((row) => row.id === activity.id).status,
+    'completed'
+  );
 
-  const locked = await student.client.request('POST', `/api/program-activities/${program.activities[0].id}/draft`, {
-    answer: 'Trying to change approved work after the decision.'
+  const locked = await student.client.request('POST', `/api/program-activities/${activity.id}/draft`, {
+    answer: 'Trying to change work after the automatic completion check.'
   });
   assert.equal(locked.status, 409);
 });
 
-test('returned work shows feedback, can be revised, and resubmission increments the attempt', async () => {
-  const second = program.activities[1];
-  const submit = await student.client.request('POST', `/api/program-activities/${second.id}/submit`, {
-    answer: 'I drew the troubleshooting tree but only tested the first check on my laptop.'
-  });
-  assert.equal(submit.status, 200);
-  const submissionId = submit.body.submission.id;
+test('a student cannot read or write another student’s programme activity', async () => {
+  otherStudent = await registerStudent('other@program.local');
+  await completePreAssessment(otherStudent.client, 'sports');
+  const otherProgram = (await otherStudent.client.request('POST', '/api/programs/generate', {})).body.program;
+  assert.ok(otherProgram.activities.every((activity) => activity.strandSlug === 'sports'));
 
-  const admin = client();
-  await admin.request('POST', '/api/auth/login', {
-    email: 'admin@program.local',
-    password: 'ReviewPass#456'
+  const peek = await otherStudent.client.request('GET', `/api/program-activities/${program.activities[0].id}`);
+  assert.equal(peek.status, 404);
+  const hijack = await otherStudent.client.request('POST', `/api/program-activities/${program.activities[0].id}/submit`, {
+    answer: 'Trying to submit work on another student account, which must not be possible.'
   });
-  const missingFeedback = await admin.request('POST', `/api/admin/submissions/${submissionId}/review`, {
-    decision: 'needs_revision'
-  });
-  assert.equal(missingFeedback.status, 400);
+  assert.equal(hijack.status, 404);
 
-  const returned = await admin.request('POST', `/api/admin/submissions/${submissionId}/review`, {
-    decision: 'needs_revision',
-    feedback: 'Test at least three checks and record the result of each.'
-  });
-  assert.equal(returned.body.submission.status, 'needs_revision');
-
-  const reopen = await student.client.request('GET', `/api/program-activities/${second.id}`);
-  assert.equal(reopen.body.activity.status, 'needs_revision');
-  assert.match(reopen.body.submission.feedback, /at least three checks/i);
-
-  const progressWhileReturned = await student.client.request('GET', '/api/programs/current');
-  assert.equal(progressWhileReturned.body.program.progress.needsRevision, 1);
-  assert.equal(progressWhileReturned.body.program.progress.completed, 1);
-
-  const resubmit = await student.client.request('POST', `/api/program-activities/${second.id}/submit`, {
-    answer: 'I tested four checks, recorded each result, and found the cable was the cause.'
-  });
-  assert.equal(resubmit.status, 200);
-  assert.equal(resubmit.body.submission.revision, 2);
-  assert.equal(resubmit.body.submission.status, 'submitted');
-  assert.equal(resubmit.body.submission.feedback, null);
+  const own = (await student.client.request('GET', '/api/programs/current')).body.program.activities[0];
+  assert.ok(own.submission, 'the owner still sees their own submission');
 });
 
-test('changing strand builds a new programme and keeps earlier work on record', async () => {
+test('students cannot review work and no administrator review endpoints exist', async () => {
+  const submission = (await student.client.request('GET', '/api/programs/current')).body.program.activities[0].submission;
+  const selfReview = await student.client.request('POST', `/api/admin/submissions/${submission.id}/review`, {
+    decision: 'approved'
+  });
+  assert.equal(selfReview.status, 404);
+  assert.equal((await student.client.request('GET', '/api/admin/submissions')).status, 404);
+  assert.equal((await client().request('GET', '/api/admin/overview')).status, 401);
+});
+
+test('approved work counts toward completion and issues a verifiable certificate', async () => {
+  // Finish every remaining programme activity with a substantive answer and a
+  // correct self-check where one exists. Read live statuses first: the earlier
+  // submission already completed one activity.
+  const live = (await student.client.request('GET', '/api/programs/current')).body.program;
+  for (const activity of live.activities) {
+    if (activity.status === 'completed') continue;
+    const res = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
+      answer: `Completed ${activity.title} with concrete evidence, reviewed it, and recorded what I would change next time.`,
+      responses: activity.check ? activity.check.map((question) => question.answer) : []
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.submission.status, 'approved');
+  }
+
+  const current = await student.client.request('GET', `/api/programs/${program.id}`);
+  assert.equal(current.body.program.progress.percent, 100);
+  assert.equal(current.body.program.status, 'completed');
+
+  const certificates = await student.client.request('GET', '/api/certificates');
+  assert.equal(certificates.status, 200);
+  assert.equal(certificates.body.completion.met, true);
+  assert.ok(certificates.body.certificates.length >= 1, 'the certificate is issued when requirements are met');
+
+  const certificate = certificates.body.certificates[0];
+  assert.match(certificate.code, /^SP-/);
+
+  const verify = await client().request('GET', `/api/certificates/verify/${certificate.code}`);
+  assert.equal(verify.status, 200);
+  assert.equal(verify.body.valid, true);
+  assert.ok(verify.body.certificate.holder);
+  assert.ok(!Object.prototype.hasOwnProperty.call(verify.body.certificate, 'email'));
+  assert.ok(!Object.prototype.hasOwnProperty.call(verify.body.certificate, 'userId'));
+});
+
+test('administrators can read aggregate counts but never an individual record', async () => {
+  const admin = await adminClient();
+
+  const oldRoutes = [
+    '/api/admin/students',
+    `/api/admin/students/${student.id}`,
+    '/api/admin/submissions',
+    '/api/admin/guidance/queue'
+  ];
+  for (const route of oldRoutes) {
+    assert.equal((await admin.request('GET', route)).status, 404, `${route} must not exist`);
+  }
+
+  const overview = await admin.request('GET', '/api/admin/overview');
+  assert.equal(overview.status, 200);
+  assert.ok(overview.body.counts.students >= 2);
+  assert.equal(overview.body.recentAssessments, undefined);
+  assert.equal(overview.body.recentRegistrations, undefined);
+  assert.ok(!JSON.stringify(overview.body).includes('confirm@program.local'));
+  assert.ok(!JSON.stringify(overview.body).includes('Student confirm'));
+
+  const analytics = await admin.request('GET', '/api/admin/analytics');
+  assert.equal(analytics.status, 200);
+  assert.ok(analytics.body.students >= 2);
+  assert.ok(!JSON.stringify(analytics.body).includes('confirm@program.local'));
+  assert.ok(!JSON.stringify(analytics.body).includes('Student confirm'));
+
+  const certificatesOverview = await admin.request('GET', '/api/admin/overview');
+  assert.ok(certificatesOverview.body.counts.certificates >= 1);
+  const feedback = await admin.request('GET', '/api/admin/feedback');
+  assert.equal(feedback.status, 200);
+  assert.ok(!JSON.stringify(feedback.body).includes('confirm@program.local'));
+});
+
+test('academic records are owner-only and never claim school verification', async () => {
+  const created = await student.client.request('POST', '/api/academics', {
+    schoolYear: '2025-2026',
+    gradeLevel: 'Grade 8',
+    subject: 'Mathematics',
+    firstGrading: 88,
+    secondGrading: 91,
+    finalGrade: 90,
+    source: 'Report card',
+    reference: 'My own copy',
+    verificationStatus: 'school_verified'
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.record.verificationStatus, 'self_reported');
+  assert.equal(created.body.record.average, 90);
+
+  const mine = await student.client.request('GET', '/api/academics');
+  assert.equal(mine.body.records.length, 1);
+  assert.equal(mine.body.summary.strongest.subject, 'Mathematics');
+
+  const theirs = await otherStudent.client.request('GET', '/api/academics');
+  assert.equal(theirs.body.records.length, 0, 'another student cannot see these records');
+  assert.equal(
+    (await otherStudent.client.request('PUT', `/api/academics/${created.body.record.id}`, {
+      schoolYear: '2025-2026',
+      gradeLevel: 'Grade 8',
+      subject: 'Science',
+      firstGrading: 99
+    })).status,
+    404
+  );
+  assert.equal((await otherStudent.client.request('DELETE', `/api/academics/${created.body.record.id}`)).status, 404);
+
+  const admin = await adminClient();
+  assert.equal((await admin.request('GET', '/api/admin/academics')).status, 404);
+  assert.equal((await admin.request('GET', `/api/academics/${created.body.record.id}`)).status, 404);
+});
+
+test('feedback is anonymous and redacted for administrators', async () => {
+  const sent = await student.client.request('POST', '/api/feedback', {
+    rating: 5,
+    message: 'Contact me at student@example.com or 09171234567. The academic charts helped a lot.'
+  });
+  assert.equal(sent.status, 201);
+
+  const admin = await adminClient();
+  const list = await admin.request('GET', '/api/admin/feedback');
+  assert.equal(list.status, 200);
+  assert.ok(list.body.total >= 1);
+  assert.equal(list.body.reviews.length, 1);
+  assert.match(list.body.reviews[0].message, /\[email removed\]/);
+  assert.match(list.body.reviews[0].message, /\[number removed\]/);
+  assert.ok(!JSON.stringify(list.body).includes('student@example.com'));
+  assert.ok(!JSON.stringify(list.body).includes('09171234567'));
+  assert.equal('userId' in list.body.reviews[0], false);
+  assert.equal('author' in list.body.reviews[0], false);
+
+  // The raw identifying text is never stored, even in the message column.
+  const storedFeedback = db.prepare('SELECT message, redacted_message FROM feedback_entries').all();
+  assert.ok(storedFeedback.length >= 1);
+  assert.ok(!JSON.stringify(storedFeedback).includes('student@example.com'));
+  assert.ok(!JSON.stringify(storedFeedback).includes('09171234567'));
+
+  // The database table itself has no account column to join back to.
+  const columns = db.prepare('PRAGMA table_info(feedback_entries)').all().map((column) => column.name);
+  assert.ok(!columns.includes('user_id'));
+  assert.ok(!columns.includes('email'));
+});
+
+test('the Grade 6 assessment uses the Grade 6 questionnaire', async () => {
+  const young = await registerStudent('explorer@program.local', 'Grade 6');
+  const start = await young.client.request('POST', '/api/assessments', { type: 'pre' });
+  assert.equal(start.status, 201);
+  assert.equal(start.body.assessment.questionnaireVersion, '6.0');
+
+  const dashboard = await young.client.request('GET', '/api/dashboard');
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.body.stage.stage, 'Exploration');
+  assert.equal(dashboard.body.completion.met, false);
+  assert.equal(dashboard.body.academics.hasData, false);
+  assert.ok(Array.isArray(dashboard.body.growth) && dashboard.body.growth.length === 4);
+});
+
+test('changing strand builds a new programme and keeps earlier approved work on record', async () => {
   const reselect = await student.client.request('POST', `/api/assessments/${assessmentId}/selection`, {
     strandSlug: 'arts-design'
   });
@@ -385,19 +501,9 @@ test('changing strand builds a new programme and keeps earlier work on record', 
   assert.ok(rebuilt.activities.every((activity) => activity.strandSlug === 'arts-design'));
   assert.notEqual(rebuilt.id, program.id);
 
-  const archived = await student.client.request('GET', `/api/programs/${program.id}`);
-  assert.equal(archived.body.program.status, 'archived');
-  assert.equal(archived.body.program.progress.completed, 1, 'approved history is preserved');
-});
-
-test('the reviewer queue is limited to authenticated staff', async () => {
-  const admin = client();
-  await admin.request('POST', '/api/auth/login', {
-    email: 'admin@program.local',
-    password: 'ReviewPass#456'
-  });
-  const detail = await admin.request('GET', '/api/admin/students/' + student.id);
-  assert.equal(detail.status, 200);
-  assert.ok(detail.body.submissions.length >= 2, 'the student record lists submissions');
-  assert.ok(detail.body.programs.length >= 2, 'both programmes remain on the record');
+  const previous = await student.client.request('GET', `/api/programs/${program.id}`);
+  // A fully completed programme keeps its completed status; an unfinished one
+  // is archived. In both cases the approved history stays on record.
+  assert.ok(['archived', 'completed'].includes(previous.body.program.status));
+  assert.equal(previous.body.program.progress.completed, program.activities.length);
 });

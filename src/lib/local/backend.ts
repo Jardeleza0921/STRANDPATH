@@ -10,6 +10,27 @@
 import { ALGORITHM_VERSION, compareResults, labelFor, scoreAssessment } from '../../../shared/engine.js';
 import type { ActivitySeed, ContentQuestion, StrandSeed } from '../../../shared/content.js';
 import { ACTIVITIES, CATEGORIES, CATEGORY_KEYS, QUESTIONNAIRE_V1, STRANDS } from '../../../shared/content.js';
+import { gradeStage, normalizeGradeLevel, questionnaireForGrade } from '../../../shared/grade-levels.js';
+import {
+  GRADE_LEVELS as ACADEMIC_GRADES,
+  GRADE_SOURCES,
+  SUBJECTS,
+  growthTimeline,
+  normalizeAcademicRecord,
+  recordAverage,
+  summarizeAcademics,
+  validateAcademicRecord
+} from '../../../shared/academics.js';
+import {
+  CERTIFICATE_DISCLAIMER,
+  CERTIFICATE_TITLE,
+  DEFAULT_REQUIREMENTS,
+  createCertificateCode,
+  evaluateCompletion,
+  normalizeRequirements
+} from '../../../shared/certification.js';
+import { evaluateSubmission } from '../../../shared/evaluation.js';
+import { maskName, redactFeedback } from '../../../shared/privacy.js';
 import {
   ATTACHMENT_LIMITS,
   calculateProgress,
@@ -34,8 +55,9 @@ import type {
   DashboardData,
   NotificationItem,
   Profile,
-  AdminSubmissionDetail,
-  AdminSubmissionRow,
+  AcademicRecord,
+  Certificate,
+  CompletionState,
   Programme,
   ProgrammeActivity,
   QuestionnaireMeta,
@@ -51,8 +73,10 @@ import { hashPassword, passwordProblems, verifyPassword } from './passwords';
 import { demoAccountFor, type DemoAccount } from './demoAccounts';
 import { ensureProfile, nextId, readDb, updateDb, writeDb } from './store';
 import type {
+  LocalAcademicRecord,
   LocalAssessmentRecord,
   LocalAssessmentResult,
+  LocalCertificateRecord,
   LocalDatabase,
   LocalAttachment,
   LocalProgramActivityRecord,
@@ -135,16 +159,45 @@ function strandPayload(strand: StrandSeed): Strand {
   };
 }
 
-function questionnaireMeta(): QuestionnaireMeta {
+function gradeNumber(version: string): number | null {
+  const match = String(version).match(/^([6-9])\./);
+  return match ? Number(match[1]) : null;
+}
+
+function questionsForVersion(version: string): ContentQuestion[] {
+  const grade = gradeNumber(version);
+  return (
+    grade ? questionnaireForGrade(QUESTIONNAIRE_V1, `Grade ${grade}`).questions : QUESTIONNAIRE_V1.questions
+  ) as ContentQuestion[];
+}
+
+function questionnaireForUser(db: LocalDatabase, userId: number) {
+  const grade = normalizeGradeLevel(db.profiles[String(userId)]?.gradeLevel);
+  return grade ? questionnaireForGrade(QUESTIONNAIRE_V1, grade) : null;
+}
+
+function questionnaireMeta(grade?: string | null): QuestionnaireMeta {
+  const normalized = normalizeGradeLevel(grade);
+  const source = (normalized ? questionnaireForGrade(QUESTIONNAIRE_V1, normalized) : QUESTIONNAIRE_V1) as typeof QUESTIONNAIRE_V1 & {
+    gradeLevel?: string;
+    stage?: string;
+    intro?: string;
+    readingLevel?: string;
+  };
+  const stage = gradeStage(normalized ?? 'Grade 8');
   return {
-    version: QUESTIONNAIRE_V1.version,
-    title: QUESTIONNAIRE_V1.title,
-    notes: QUESTIONNAIRE_V1.notes,
+    version: source.version,
+    title: source.title,
+    notes: source.notes,
+    gradeLevel: source.gradeLevel ?? null,
+    stage: source.stage ?? stage.stage,
+    intro: source.intro ?? stage.intro,
+    readingLevel: source.readingLevel ?? stage.readingLevel,
     algorithmVersion: ALGORITHM_VERSION,
     validationNotice: VALIDATION_NOTICE,
     categories: CATEGORY_KEYS.map((key) => ({ key, ...CATEGORIES[key] })),
-    sections: [...new Set(QUESTIONNAIRE_V1.questions.map((question) => question.section))],
-    questions: QUESTIONNAIRE_V1.questions.map((question, index) => ({
+    sections: [...new Set(source.questions.map((question) => question.section))],
+    questions: source.questions.map((question, index) => ({
       id: index + 1,
       code: question.code,
       section: question.section,
@@ -182,13 +235,13 @@ function assessmentSummary(record: LocalAssessmentRecord): AssessmentSummary {
     topStrand: top ? { slug: top.slug, code: top.code, name: top.name, score: top.score, level: top.level } : null,
     ranked: result?.ranked?.map((row) => ({ rank: row.rank, slug: row.slug, code: row.code, score: row.score })) ?? [],
     answeredCount: result?.answeredCount ?? countAnswered(record.answers),
-    total: result?.total ?? QUESTIONNAIRE_V1.questions.length,
+    total: result?.total ?? questionsForVersion(record.questionnaireVersion).length,
     hasResult: Boolean(result)
   };
 }
 
 function countAnswered(answers: Record<string, string[]>): number {
-  return QUESTIONNAIRE_V1.questions.filter((question) => (answers[question.code] ?? []).length > 0).length;
+  return Object.values(answers).filter((value) => value.length > 0).length;
 }
 
 function assessmentPayload(db: LocalDatabase, record: LocalAssessmentRecord): Assessment {
@@ -201,7 +254,9 @@ function assessmentPayload(db: LocalDatabase, record: LocalAssessmentRecord): As
     submittedAt: record.submittedAt,
     algorithmVersion: record.algorithmVersion,
     questionnaireVersion: record.questionnaireVersion,
-    questionnaireTitle: QUESTIONNAIRE_V1.title,
+    questionnaireTitle: questionnaireMeta(
+      gradeNumber(record.questionnaireVersion) ? `Grade ${gradeNumber(record.questionnaireVersion)}` : null
+    ).title,
     answers: record.answers,
     selectedStrand: record.selectedStrand,
     selectedAt: record.selectedAt,
@@ -322,6 +377,76 @@ function programPayload(db: LocalDatabase, program: LocalProgramRecord): Program
     activities,
     progress: calculateProgress(activities.map((activity) => activity.status))
   };
+}
+
+
+function academicPayload(row: LocalAcademicRecord): AcademicRecord {
+  return {
+    id: row.id,
+    schoolYear: row.schoolYear,
+    gradeLevel: row.gradeLevel,
+    subject: row.subject,
+    firstGrading: row.firstGrading,
+    secondGrading: row.secondGrading,
+    thirdGrading: row.thirdGrading,
+    fourthGrading: row.fourthGrading,
+    finalGrade: row.finalGrade,
+    average: recordAverage(row),
+    source: row.source,
+    verificationStatus: row.verificationStatus,
+    reference: row.reference,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+}
+
+function completionFor(db: LocalDatabase, userId: number): CompletionState {
+  const requirements = normalizeRequirements(db.settings.requirements ?? DEFAULT_REQUIREMENTS);
+  return evaluateCompletion(
+    {
+      submittedQuestionnaires: db.assessments.filter((row) => row.userId === userId && row.status === 'submitted').length,
+      approvedActivities: db.submissions.filter((row) => row.userId === userId && row.status === 'approved').length,
+      academicRecords: db.academicRecords.filter((row) => row.userId === userId).length
+    },
+    requirements
+  );
+}
+
+function certificatePayload(row: LocalCertificateRecord): Certificate {
+  return {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    program: row.program,
+    gradeLevel: row.gradeLevel,
+    requirements: row.requirements,
+    issuedAt: row.issuedAt,
+    revokedAt: row.revokedAt,
+    status: row.revokedAt ? 'revoked' : 'valid',
+    verifyUrl: `/verify/${row.code}`,
+    disclaimer: CERTIFICATE_DISCLAIMER
+  };
+}
+
+/** Called inside updateDb once every configured requirement is met. */
+function issueCertificate(db: LocalDatabase, user: LocalUserRecord): void {
+  const active = db.certificates.find((row) => row.userId === user.id && !row.revokedAt);
+  if (active) return;
+  const completion = completionFor(db, user.id);
+  if (!completion.met) return;
+  const profile = db.profiles[String(user.id)];
+  db.certificates.push({
+    id: nextId(db),
+    userId: user.id,
+    code: createCertificateCode(`${user.id}:${Date.now()}:${Math.random()}`),
+    title: CERTIFICATE_TITLE,
+    program: `${profile?.gradeLevel ?? 'Grades 6-9'} STRANDPATH programme`,
+    gradeLevel: profile?.gradeLevel ?? null,
+    requirements: completion.requirements,
+    issuedAt: now(),
+    revokedAt: null,
+    revokeReason: null
+  });
 }
 
 function ticketPayload(ticket: LocalTicketRecord): SupportTicket {
@@ -496,6 +621,7 @@ function createAssessment(user: LocalUserRecord, type: 'pre' | 'post'): LocalAss
       (row) => row.userId === user.id && row.type === type && row.status === 'in_progress'
     );
     if (existing) return existing;
+    const questionnaire = questionnaireForUser(db, user.id);
     const record: LocalAssessmentRecord = {
       id: nextId(db),
       userId: user.id,
@@ -504,7 +630,7 @@ function createAssessment(user: LocalUserRecord, type: 'pre' | 'post'): LocalAss
       startedAt: now(),
       submittedAt: null,
       algorithmVersion: ALGORITHM_VERSION,
-      questionnaireVersion: QUESTIONNAIRE_V1.version,
+      questionnaireVersion: questionnaire?.version ?? QUESTIONNAIRE_V1.version,
       answers: {},
       selectedStrand: null,
       selectedAt: null,
@@ -523,7 +649,7 @@ function saveAnswers(user: LocalUserRecord, id: number, answers: unknown): unkno
     if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
       throw new ApiError(400, 'INVALID_ANSWERS', 'Answers are required');
     }
-    const valid = new Set(QUESTIONNAIRE_V1.questions.flatMap((question) => question.options.map((option) => option.code)));
+    const valid = new Set(questionsForVersion(record.questionnaireVersion).flatMap((question) => question.options.map((option) => option.code)));
     const cleaned: Record<string, string[]> = { ...record.answers };
     for (const [code, selected] of Object.entries(answers as Record<string, unknown>)) {
       if (!Array.isArray(selected) || selected.some((value) => typeof value !== 'string')) {
@@ -549,7 +675,7 @@ function submitAssessment(user: LocalUserRecord, id: number, body: Record<string
     let result: LocalAssessmentResult;
     try {
       result = scoreAssessment({
-        questions: QUESTIONNAIRE_V1.questions as ContentQuestion[],
+        questions: questionsForVersion(record.questionnaireVersion) as ContentQuestion[],
         strands: STRANDS,
         answers
       }) as unknown as LocalAssessmentResult;
@@ -770,7 +896,7 @@ function recordEvent(
   db: LocalDatabase,
   submission: LocalSubmissionRecord,
   action: LocalSubmissionEvent['action'],
-  actor: LocalUserRecord,
+  actor: { role: LocalSubmissionEvent['actorRole']; name: string },
   note: string | null
 ): void {
   db.submissionEvents.push({
@@ -840,31 +966,42 @@ function writeSubmission(
     if (submit) {
       const seed = ACTIVITIES.find((row) => row.slug === state.activitySlug);
       const responses = Array.isArray(payload.responses) ? payload.responses : [];
-      if (seed?.check?.length && responses.length === seed.check.length) {
-        const correct = seed.check.reduce(
-          (sum, question, index) => sum + (Number(responses[index]) === question.answer ? 1 : 0),
-          0
-        );
-        checkScore = Math.round((correct / seed.check.length) * 100);
-        checkFeedback =
-          checkScore >= 60
-            ? `Self-check: ${correct} of ${seed.check.length} correct. The idea looks secure. This is feedback, not a grade.`
-            : `Self-check: ${correct} of ${seed.check.length} correct. Review the explanations before you submit — this is feedback, not a grade.`;
-        state.checkScore = checkScore;
-        state.responses = responses as (number | null)[];
-      }
-      record.status = 'submitted';
+      // Completion is decided from the activity's own requirements. Nobody
+      // reviews another person's private work in this build.
+      const evaluation = evaluateSubmission({
+        answer,
+        attachment: record.attachment,
+        check: seed?.check ?? null,
+        responses
+      });
+      checkScore = evaluation.checkScore;
+      checkFeedback = evaluation.feedback;
+      record.status = evaluation.status;
       record.revision += 1;
       record.submittedAt = timestamp;
-      record.reviewedAt = null;
+      record.reviewedAt = evaluation.status === 'approved' ? timestamp : null;
       record.reviewerId = null;
-      record.reviewerName = null;
-      // Feedback belongs to the previous attempt; it is kept in the event
-      // history, not shown as if it applied to the new submission.
-      record.feedback = null;
-      state.status = 'in_progress';
-      state.startedAt = state.startedAt ?? timestamp;
-      recordEvent(db, record, 'submitted', user, null);
+      record.reviewerName = 'Automatic completion check';
+      record.feedback = evaluation.feedback;
+      state.checkScore = checkScore;
+      state.responses = responses as (number | null)[];
+      if (evaluation.status === 'approved') {
+        state.status = 'completed';
+        state.completedAt = timestamp;
+        state.reflection = answer;
+        if (program.activities.every((row) => row.status === 'completed')) program.status = 'completed';
+        issueCertificate(db, user);
+      } else {
+        state.status = 'in_progress';
+        state.completedAt = null;
+      }
+      recordEvent(
+        db,
+        record,
+        evaluation.status === 'approved' ? 'approved' : 'returned',
+        { role: 'system', name: 'Automatic completion check' },
+        evaluation.feedback
+      );
     } else {
       recordEvent(db, record, 'draft_saved', user, null);
       if (state.status === 'not_started') {
@@ -879,111 +1016,6 @@ function writeSubmission(
       checkScore,
       checkFeedback
     } as unknown;
-  });
-}
-
-function adminSubmissionPayload(db: LocalDatabase, record: LocalSubmissionRecord): AdminSubmissionRow {
-  const student = db.users.find((row) => row.id === record.userId);
-  const program = db.programs.find((row) => row.id === record.programId) ?? null;
-  const activity = ACTIVITIES.find((row) => row.slug === record.activitySlug);
-  const strand = STRANDS.find((row) => row.slug === record.strandSlug);
-  const progress = program ? calculateProgress(
-    program.activities.map((state) => deriveActivityStatus(state.status, submissionFor(db, state.id)))
-  ) : null;
-  return {
-    id: record.id,
-    status: record.status,
-    revision: record.revision,
-    student: { id: student?.id ?? record.userId, name: student?.name ?? 'Student', email: student?.email ?? '' },
-    activity: {
-      id: record.programActivityId,
-      programActivityId: record.programActivityId,
-      title: activity?.title ?? record.activitySlug,
-      strandSlug: record.strandSlug,
-      strandCode: strand?.code ?? record.strandSlug.toUpperCase()
-    },
-    program: {
-      id: record.programId,
-      name: program?.name ?? 'Programme',
-      progressPercent: progress?.percent ?? 0
-    },
-    submittedAt: record.submittedAt,
-    reviewedAt: record.reviewedAt,
-    reviewerName: record.reviewerName,
-    attachmentName: record.attachment?.name ?? null,
-    feedback: record.feedback
-  };
-}
-
-function adminSubmissionDetail(db: LocalDatabase, record: LocalSubmissionRecord): AdminSubmissionDetail {
-  return {
-    ...adminSubmissionPayload(db, record),
-    answer: record.answer,
-    attachment: record.attachment,
-    events: db.submissionEvents
-      .filter((event) => event.submissionId === record.id)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id)
-      .map((event) => ({
-        id: event.id,
-        action: event.action,
-        actorRole: event.actorRole,
-        actorName: event.actorName,
-        note: event.note,
-        createdAt: event.createdAt
-      }))
-  };
-}
-
-/** Reviewer decision. Only an administrator reaches this function. */
-function reviewSubmission(
-  reviewer: LocalUserRecord,
-  id: number,
-  payload: Record<string, unknown>
-): unknown {
-  const decision = payload.decision;
-  if (decision !== 'approved' && decision !== 'needs_revision' && decision !== 'under_review') {
-    throw new ApiError(400, 'INVALID_DECISION', 'Choose approve, return for revision, or start review.');
-  }
-  return updateDb((db) => {
-    const record = db.submissions.find((row) => row.id === id);
-    if (!record) throw new ApiError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
-    if (record.status === 'draft') throw new ApiError(409, 'NOT_SUBMITTED', 'This work has not been submitted yet.');
-    if (record.status === 'approved') throw new ApiError(409, 'ALREADY_APPROVED', 'This submission is already approved.');
-
-    const feedback = typeof payload.feedback === 'string' ? payload.feedback.trim().slice(0, 2000) : '';
-    if (decision === 'needs_revision' && feedback.length < 5) {
-      throw new ApiError(400, 'FEEDBACK_REQUIRED', 'Explain what needs to change before returning the work.');
-    }
-    const program = db.programs.find((row) => row.id === record.programId);
-    const state = program?.activities.find((row) => row.id === record.programActivityId);
-    const timestamp = now();
-
-    if (decision === 'under_review') {
-      record.status = 'under_review';
-      record.updatedAt = timestamp;
-      recordEvent(db, record, 'review_started', reviewer, null);
-      return { submission: adminSubmissionDetail(db, record) } as unknown;
-    }
-
-    record.status = decision;
-    record.reviewedAt = timestamp;
-    record.reviewerId = reviewer.id;
-    record.reviewerName = reviewer.name;
-    record.feedback = feedback || null;
-    record.updatedAt = timestamp;
-    if (state) {
-      state.status = decision === 'approved' ? 'completed' : 'in_progress';
-      state.completedAt = decision === 'approved' ? timestamp : null;
-      state.reflection = record.answer;
-    }
-    if (program) {
-      if (program.activities.every((row) => row.status === 'completed')) {
-        program.status = 'completed';
-      }
-      program.updatedAt = timestamp;
-    }
-    recordEvent(db, record, decision === 'approved' ? 'approved' : 'returned', reviewer, record.feedback);
-    return { submission: adminSubmissionDetail(db, record) } as unknown;
   });
 }
 
@@ -1015,7 +1047,33 @@ export async function localRequest<T>(path: string, method: Method = 'GET', body
     } satisfies AuthConfig as T;
   }
 
-  if (route === 'GET /questionnaire/active') return questionnaireMeta() as T;
+  if (route === 'GET /questionnaire/active') {
+    const grade = new URLSearchParams(path.split('?')[1] ?? '').get('grade');
+    return questionnaireMeta(grade) as T;
+  }
+  if (method === 'GET' && pathname.startsWith('/certificates/verify/')) {
+    const code = decodeURIComponent(pathname.slice('/certificates/verify/'.length));
+    const db = readDb();
+    const row = db.certificates.find((certificate) => certificate.code === code);
+    if (!row) {
+      return { status: 'not_found', valid: false, message: 'No STRANDPATH certificate matches that code.' } as T;
+    }
+    const holder = db.users.find((user) => user.id === row.userId);
+    return {
+      status: row.revokedAt ? 'revoked' : 'valid',
+      valid: !row.revokedAt,
+      certificate: {
+        title: row.title,
+        code: row.code,
+        program: row.program,
+        gradeLevel: row.gradeLevel,
+        issuedAt: row.issuedAt,
+        revokedAt: row.revokedAt,
+        holder: maskName(holder?.name ?? '')
+      },
+      disclaimer: CERTIFICATE_DISCLAIMER
+    } as T;
+  }
   if (route === 'GET /strands') return { strands: STRANDS.map(strandPayload), algorithmVersion: ALGORITHM_VERSION } as T;
   if (route === 'GET /careers') {
     const fields: CareerField[] = [];
@@ -1123,164 +1181,53 @@ function adminOverview(db: LocalDatabase): unknown {
   const submitted = db.assessments.filter((row) => row.status === 'submitted' && ids.has(row.userId));
   const pre = submitted.filter((row) => row.type === 'pre');
   const post = submitted.filter((row) => row.type === 'post');
-  const preUsers = new Set(pre.map((row) => row.userId));
-  const postUsers = new Set(post.map((row) => row.userId));
-  const programs = db.programs.filter((row) => ids.has(row.userId));
-  const activities = programs.flatMap((program) => program.activities);
-  const tickets = db.tickets.filter((row) => ids.has(row.userId));
   const millis = Date.now();
   const weekAgo = millis - 7 * 24 * 60 * 60 * 1000;
   const monthAgo = millis - 30 * 24 * 60 * 60 * 1000;
-  const gradeDistribution: Record<string, number> = {};
+  const dayAgo = millis - 24 * 60 * 60 * 1000;
+  const gradeCounts: Record<string, number> = {};
   for (const student of students) {
     const grade = db.profiles[String(student.id)]?.gradeLevel;
-    if (grade) gradeDistribution[grade] = (gradeDistribution[grade] ?? 0) + 1;
+    if (grade) gradeCounts[grade] = (gradeCounts[grade] ?? 0) + 1;
   }
-  const expired = students.filter((student) => {
-    const expires = db.profiles[String(student.id)]?.accountExpiresAt;
-    return Boolean(expires && new Date(expires).getTime() <= millis);
-  }).length;
-  const selections = students.filter((student) => db.profiles[String(student.id)]?.selectedStrand).length;
+  for (const grade of ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9']) {
+    const value = gradeCounts[grade] ?? 0;
+    gradeCounts[grade] = value >= 10 ? value : null as unknown as number;
+  }
+  const schools = new Set(
+    students.map((student) => db.profiles[String(student.id)]?.school).filter((value): value is string => Boolean(value))
+  );
+  const feedbackTotal = db.feedback.length;
+  const feedbackAverage = feedbackTotal ? db.feedback.reduce((sum, row) => sum + row.rating, 0) / feedbackTotal : null;
 
   return {
     counts: {
       students: students.length,
       activeStudents: students.filter((student) => student.status === 'active').length,
+      suspendedStudents: students.filter((student) => student.status === 'suspended').length,
+      schools: schools.size,
+      questionnairesPublished: 4,
+      activitiesPublished: ACTIVITIES.length,
       submitted: submitted.length,
       pre: pre.length,
       post: post.length,
-      activePrograms: programs.filter((program) => program.status === 'active').length,
-      completedPrograms: programs.filter((program) => program.status === 'completed').length,
-      completedActivities: activities.filter((activity) => activity.status === 'completed').length,
-      openTickets: tickets.filter((ticket) => ticket.status === 'open' || ticket.status === 'in_review').length,
-      assessmentCompletionRate: students.length ? Math.round((preUsers.size / students.length) * 100) : 0,
-      // Same denominator as the server route: students who completed a
-      // pre-assessment, not every registered account.
-      selectionRate: preUsers.size ? Math.round((selections / preUsers.size) * 100) : 0,
-      verifiedStudents: students.filter((student) => Boolean(student.verifiedAt)).length,
-      unverifiedStudents: students.filter((student) => !student.verifiedAt).length,
-      suspendedStudents: students.filter((student) => student.status === 'suspended').length,
-      expiredStudents: expired,
-      gradeDistribution,
-      newStudents7d: students.filter((student) => new Date(student.createdAt).getTime() >= weekAgo).length,
-      newStudents30d: students.filter((student) => new Date(student.createdAt).getTime() >= monthAgo).length,
-      postParticipants: postUsers.size,
-      studentsWithPrograms: new Set(programs.map((program) => program.userId)).size,
-      highPriorityTickets: tickets.filter(
-        (ticket) => ticket.priority === 'high' && ticket.status !== 'resolved' && ticket.status !== 'closed'
-      ).length
+      certificates: db.certificates.length,
+      activeCertificates: db.certificates.filter((row) => !row.revokedAt).length,
+      openTickets: db.tickets.filter((ticket) => ticket.status === 'open' || ticket.status === 'in_review').length,
+      activeUsers: {
+        daily: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= dayAgo).length,
+        weekly: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= weekAgo).length,
+        monthly: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= monthAgo).length
+      },
+      gradeDistribution: gradeCounts
     },
+    feedback: { total: feedbackTotal, average: feedbackAverage === null ? null : Math.round(feedbackAverage * 10) / 10 },
     recentLogs: [],
-    recentAssessments: [...submitted]
-      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
-      .slice(0, 6)
-      .map((row) => ({
-        id: row.id,
-        type: row.type,
-        submittedAt: row.submittedAt ?? '',
-        student: db.users.find((user) => user.id === row.userId)?.name ?? 'Student'
-      })),
-    recentRegistrations: [...students]
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 6)
-      .map((student) => ({
-        id: student.id,
-        name: student.name,
-        email: student.email,
-        verified: Boolean(student.verifiedAt),
-        createdAt: student.createdAt
-      }))
-  };
-}
-
-function adminStudentRows(db: LocalDatabase, search: string): unknown {
-  const params = new URLSearchParams(search);
-  const term = (params.get('search') ?? '').trim().toLowerCase();
-  const status = params.get('status') ?? '';
-  const page = Math.max(1, Number(params.get('page')) || 1);
-  const pageSize = Math.min(100, Math.max(1, Number(params.get('pageSize')) || 25));
-  const rows = studentUsers(db)
-    .filter((student) => !term || student.name.toLowerCase().includes(term) || student.email.toLowerCase().includes(term))
-    .filter((student) => !status || student.status === status)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const total = rows.length;
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const slice = rows.slice((page - 1) * pageSize, page * pageSize);
-
-  return {
-    students: slice.map((student) => ({
-      id: student.id,
-      name: student.name,
-      email: student.email,
-      status: student.status,
-      emailVerified: Boolean(student.verifiedAt),
-      gradeLevel: db.profiles[String(student.id)]?.gradeLevel ?? null,
-      school: db.profiles[String(student.id)]?.school ?? null,
-      createdAt: student.createdAt,
-      lastLoginAt: student.lastLoginAt ?? null,
-      assessments: db.assessments.filter((row) => row.userId === student.id && row.status === 'submitted').length,
-      selections: db.assessments.filter((row) => row.userId === student.id && row.selectedStrand).length,
-      activePrograms: db.programs.filter((row) => row.userId === student.id && row.status === 'active').length
-    })),
-    pagination: { page, pageSize, total, pages }
-  };
-}
-
-function adminStudentDetail(db: LocalDatabase, id: number): unknown {
-  const student = db.users.find((user) => user.id === id && user.role === 'student');
-  if (!student) throw new ApiError(404, 'STUDENT_NOT_FOUND', 'Student not found');
-  const profile = db.profiles[String(student.id)] ?? null;
-  return {
-    student: {
-      id: student.id,
-      name: student.name,
-      email: student.email,
-      status: student.status,
-      createdAt: student.createdAt,
-      lastLoginAt: student.lastLoginAt ?? null
-    },
-    profile: profile
-      ? {
-          gradeLevel: profile.gradeLevel,
-          school: profile.school,
-          city: profile.city,
-          interests: profile.interests,
-          strengths: profile.strengths,
-          goals: profile.goals,
-          learningPreference: profile.learningPreference,
-          careerInterest: profile.careerInterest,
-          selectedStrand: profile.selectedStrand,
-          consentAt: profile.consentAt
-        }
-      : null,
-    assessments: db.assessments
-      .filter((row) => row.userId === student.id && row.status === 'submitted')
-      .map(assessmentSummary),
-    programs: db.programs
-      .filter((row) => row.userId === student.id)
-      .map((program) => {
-        const payload = programPayload(db, program);
-        return {
-          id: program.id,
-          name: program.name,
-          status: program.status,
-          strand: program.strandSlug,
-          createdAt: program.createdAt,
-          progress: payload.progress,
-          activities: payload.activities.map((activity) => ({
-            id: activity.id,
-            title: activity.title,
-            status: activity.status,
-            submittedAt: activity.submission?.submittedAt ?? null,
-            reviewedAt: activity.submission?.reviewedAt ?? null
-          }))
-        };
-      }),
-    submissions: db.submissions
-      .filter((row) => row.userId === student.id)
-      .sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt))
-      .map((row) => adminSubmissionPayload(db, row)),
-    tickets: db.tickets.filter((row) => row.userId === student.id).map(ticketPayload)
+    privacy: {
+      minimumCohort: 10,
+      note:
+        'Only aggregate counts are shown. Individual student profiles, grades, answers, submissions, certificates and growth records are not available to administrators.'
+    }
   };
 }
 
@@ -1304,8 +1251,6 @@ function adminAnalytics(db: LocalDatabase): unknown {
   const programs = db.programs;
   const activities = programs.flatMap((program) => program.activities);
 
-  // Latest submitted attempt per student, used for the aggregate dimension
-  // averages and the baseline/follow-up comparison. Nothing is extrapolated.
   const latestPreByUser = new Map<number, LocalAssessmentRecord>();
   for (const row of pre) {
     if (!row.result) continue;
@@ -1370,6 +1315,31 @@ function adminAnalytics(db: LocalDatabase): unknown {
     return Object.entries(counts).map(([status, n]) => ({ status, n }));
   };
 
+  const today = Date.now();
+  const schoolRows = [...new Set(students.map((student) => db.profiles[String(student.id)]?.school).filter(Boolean))].map(
+    (school) => {
+      const members = students.filter((student) => db.profiles[String(student.id)]?.school === school);
+      const assessed = members.filter((student) => preUsers.has(student.id)).length;
+      return {
+        school,
+        students: members.length >= 10 ? members.length : null,
+        assessments: members.length >= 10 ? assessed : null
+      };
+    }
+  );
+  const gradeEngagement = ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].map((gradeLevel) => {
+    const members = students.filter((student) => db.profiles[String(student.id)]?.gradeLevel === gradeLevel);
+    return {
+      gradeLevel,
+      students: members.length >= 10 ? members.length : null,
+      assessed: members.length >= 10 ? members.filter((student) => preUsers.has(student.id)).length : null
+    };
+  });
+
+  const feedbackAverage = db.feedback.length
+    ? db.feedback.reduce((sum, row) => sum + row.rating, 0) / db.feedback.length
+    : null;
+
   return {
     students: students.length,
     assessments: { pre: pre.length, post: post.length },
@@ -1391,29 +1361,59 @@ function adminAnalytics(db: LocalDatabase): unknown {
       reassessed: [...latestPostByUser.keys()].filter((id) => latestPreByUser.has(id)).length,
       withProgram,
       activePractice
+    },
+    activeUsers: {
+      daily: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= today - 86400000).length,
+      weekly: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= today - 7 * 86400000).length,
+      monthly: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= today - 30 * 86400000).length
+    },
+    schools: { total: schoolRows.length, rows: schoolRows },
+    gradeEngagement,
+    feedback: {
+      total: db.feedback.length,
+      average: feedbackAverage === null ? null : Math.round(feedbackAverage * 10) / 10,
+      distribution: [1, 2, 3, 4, 5].map((rating) => ({
+        rating,
+        count: db.feedback.filter((row) => row.rating === rating).length
+      }))
+    },
+    certificates: {
+      total: db.certificates.length,
+      active: db.certificates.filter((row) => !row.revokedAt).length
+    },
+    technical: [],
+    privacy: {
+      minimumCohort: 10,
+      note: 'Groups smaller than 10 are hidden so that no individual student can be identified.'
     }
   };
 }
 
 function adminVersions(db: LocalDatabase): unknown {
-  const questions = questionnaireMeta().questions;
   return {
-    versions: [
-      {
-        id: 1,
-        version: QUESTIONNAIRE_V1.version,
-        title: QUESTIONNAIRE_V1.title,
+    versions: ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'].map((gradeLevel, index) => {
+      const meta = questionnaireMeta(gradeLevel);
+      return {
+        id: index + 1,
+        version: meta.version,
+        title: meta.title,
+        gradeLevel,
+        stage: meta.stage,
         status: 'active',
-        validationStatus: 'validated',
+        validationStatus: 'technical-draft',
         validatedAt: null,
-        notes: QUESTIONNAIRE_V1.notes,
+        notes: meta.notes,
         createdAt: now(),
         activatedAt: null,
-        questionCount: questions.length,
-        enabledCount: questions.length,
-        submissionCount: db.assessments.filter((row) => row.status === 'submitted').length
-      }
-    ]
+        questionCount: meta.questions.length,
+        enabledCount: meta.questions.length,
+        submissionCount: db.assessments.filter(
+          (row) => row.status === 'submitted' && row.questionnaireVersion === meta.version
+        ).length
+      };
+    }),
+    activeQuestions: questionnaireMeta('Grade 8').questions,
+    categories: CATEGORY_KEYS.map((key) => ({ key, ...CATEGORIES[key] }))
   };
 }
 
@@ -1442,21 +1442,29 @@ function adminTicketRows(db: LocalDatabase, status: string): unknown {
   return db.tickets
     .filter((ticket) => !status || ticket.status === status)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .map((ticket) => {
-      const student = db.users.find((user) => user.id === ticket.userId);
-      return {
-        id: ticket.id,
-        subject: ticket.subject,
-        category: ticket.category,
-        status: ticket.status,
-        priority: ticket.priority,
-        studentName: student?.name ?? 'Student',
-        studentEmail: student?.email ?? '',
-        messageCount: ticket.messages.length,
-        createdAt: ticket.createdAt,
-        updatedAt: ticket.updatedAt
-      };
-    });
+    .map((ticket) => ({
+      id: ticket.id,
+      subject: redactFeedback(ticket.subject),
+      category: ticket.category,
+      status: ticket.status,
+      priority: ticket.priority,
+      messageCount: ticket.messages.length,
+      createdAt: ticket.createdAt,
+      updatedAt: ticket.updatedAt
+    }));
+}
+
+function anonymousTicket(ticket: LocalTicketRecord): unknown {
+  return {
+    ...ticketPayload(ticket),
+    subject: redactFeedback(ticket.subject),
+    messages: ticket.messages.map((message) => ({
+      ...message,
+      body: redactFeedback(message.body),
+      authorRole: message.authorRole === 'student' ? 'student' : 'support',
+      authorName: message.authorRole === 'student' ? 'Student' : 'STRANDPATH support'
+    }))
+  };
 }
 
 function adminRoute<T>(
@@ -1469,12 +1477,11 @@ function adminRoute<T>(
   requireAdmin(db);
 
   if (method === 'GET' && pathname === '/admin/overview') return adminOverview(db) as T;
-  if (method === 'GET' && pathname === '/admin/students') return adminStudentRows(db, search) as T;
   if (method === 'GET' && pathname === '/admin/analytics') return adminAnalytics(db) as T;
   if (method === 'GET' && pathname === '/admin/logs') return { logs: [] } as T;
   if (method === 'GET' && pathname === '/admin/settings') {
     return {
-      settings: db.settings,
+      settings: { ...db.settings, requirements: normalizeRequirements(db.settings.requirements ?? DEFAULT_REQUIREMENTS) },
       questionnaire: {
         version: QUESTIONNAIRE_V1.version,
         status: 'active',
@@ -1501,65 +1508,46 @@ function adminRoute<T>(
   if (method === 'GET' && pathname === '/admin/tickets') {
     return { tickets: adminTicketRows(db, new URLSearchParams(search).get('status') ?? '') } as T;
   }
-  if (method === 'GET' && pathname === '/admin/submissions') {
-    const params = new URLSearchParams(search);
-    const status = params.get('status') ?? '';
-    const rows = db.submissions
-      .filter((row) => row.status !== 'draft')
-      .filter((row) => !status || row.status === status)
-      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
-      .map((row) => adminSubmissionPayload(db, row));
-    return { submissions: rows, counts: { submitted: db.submissions.filter((s) => s.status === 'submitted').length, underReview: db.submissions.filter((s) => s.status === 'under_review').length, needsRevision: db.submissions.filter((s) => s.status === 'needs_revision').length, approved: db.submissions.filter((s) => s.status === 'approved').length } } as T;
+  if (method === 'GET' && pathname === '/admin/feedback') {
+    const total = db.feedback.length;
+    const average = total ? db.feedback.reduce((sum, row) => sum + row.rating, 0) / total : null;
+    return {
+      total,
+      average: average === null ? null : Math.round(average * 10) / 10,
+      distribution: [1, 2, 3, 4, 5].map((rating) => ({
+        rating,
+        count: db.feedback.filter((row) => row.rating === rating).length
+      })),
+      reviews: db.feedback
+        .filter((row) => row.redactedMessage.trim().length > 0)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((row) => ({ id: row.id, rating: row.rating, message: row.redactedMessage, createdAt: row.createdAt })),
+      note:
+        'Feedback is stored without a student identifier. Written reviews are redacted before they reach this page, and there is no lookup that can reveal an author.'
+    } as T;
   }
 
-  const submissionMatch = pathname.match(/^\/admin\/submissions\/(\d+)(\/review)?$/);
-  if (submissionMatch) {
-    const id = Number(submissionMatch[1]);
-    if (method === 'GET' && !submissionMatch[2]) {
-      const record = db.submissions.find((row) => row.id === id);
-      if (!record) throw new ApiError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
-      return { submission: adminSubmissionDetail(db, record) } as T;
-    }
-    if (method === 'POST' && submissionMatch[2] === '/review') {
-      const reviewer = requireAdmin(db);
-      return reviewSubmission(reviewer, id, payload) as T;
-    }
-  }
-
-  const studentMatch = pathname.match(/^\/admin\/students\/(\d+)$/);
-  if (studentMatch && method === 'GET') return adminStudentDetail(db, Number(studentMatch[1])) as T;
-  if (studentMatch && method === 'PATCH') {
-    const id = Number(studentMatch[1]);
-    const student = db.users.find((user) => user.id === id && user.role === 'student');
-    if (!student) throw new ApiError(404, 'STUDENT_NOT_FOUND', 'Student not found');
-    const status = payload.status;
-    if (status !== 'active' && status !== 'suspended') {
-      throw new ApiError(400, 'INVALID_STATUS', 'Status must be active or suspended.');
-    }
-    return updateDb((current) => {
-      const target = current.users.find((user) => user.id === id);
-      if (target) target.status = status;
-      return { ok: true, status } as T;
-    });
+  if (method === 'GET' && pathname === '/admin/technical') {
+    return {
+      totals: { total: 0, succeeded: 0, failed: 0, averageLatencyMs: null },
+      events: [],
+      note: 'Only technical metadata is recorded. Student answers and AI prompts are never stored in this log.'
+    } as T;
   }
 
   const versionMatch = pathname.match(/^\/admin\/questionnaires\/(\d+)$/);
-  if (versionMatch && method === 'GET') return { questions: questionnaireMeta().questions } as T;
+  if (versionMatch && method === 'GET') {
+    const version = adminVersions(db) as { versions: { id: number; gradeLevel: string }[] };
+    const found = version.versions.find((row) => row.id === Number(versionMatch[1]));
+    return { questions: questionnaireMeta(found?.gradeLevel ?? null).questions } as T;
+  }
 
   const ticketMatch = pathname.match(/^\/admin\/tickets\/(\d+)$/);
   if (ticketMatch) {
     const id = Number(ticketMatch[1]);
     const ticket = db.tickets.find((row) => row.id === id);
     if (!ticket) throw new ApiError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
-    if (method === 'GET') {
-      const student = db.users.find((user) => user.id === ticket.userId);
-      return {
-        ticket: {
-          ...ticketPayload(ticket),
-          student: student ? { id: student.id, name: student.name, email: student.email } : undefined
-        }
-      } as T;
-    }
+    if (method === 'GET') return { ticket: anonymousTicket(ticket) } as T;
     if (method === 'PATCH') {
       const status = payload.status;
       const priority = payload.priority;
@@ -1571,7 +1559,7 @@ function adminRoute<T>(
         }
         if (priority === 'low' || priority === 'normal' || priority === 'high') target.priority = priority;
         target.updatedAt = now();
-        return { ticket: ticketPayload(target) } as T;
+        return { ticket: anonymousTicket(target) } as T;
       });
     }
   }
@@ -1586,7 +1574,7 @@ function adminRoute<T>(
       if (!ticket) throw new ApiError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
       ticket.messages.push({ id: nextId(current), authorRole: 'admin', authorName: admin.name, body, createdAt: now() });
       ticket.updatedAt = now();
-      return { ticket: ticketPayload(ticket) } as T;
+      return { ticket: anonymousTicket(ticket) } as T;
     });
   }
 
@@ -1596,7 +1584,11 @@ function adminRoute<T>(
       current.settings = {
         retentionMonths: Number.isFinite(retentionMonths) && retentionMonths > 0 ? Math.round(retentionMonths) : current.settings.retentionMonths,
         supportEmail: typeof payload.supportEmail === 'string' ? payload.supportEmail.slice(0, 160) : current.settings.supportEmail,
-        notice: typeof payload.notice === 'string' ? payload.notice.slice(0, 2000) : current.settings.notice
+        notice: typeof payload.notice === 'string' ? payload.notice.slice(0, 2000) : current.settings.notice,
+        requirements:
+          payload.requirements && typeof payload.requirements === 'object'
+            ? normalizeRequirements(payload.requirements)
+            : current.settings.requirements
       };
       return { ok: true, settings: current.settings } as T;
     });
@@ -1739,6 +1731,11 @@ function readDbRoute<T>(
           result: row.result
         })),
       programs: db.programs.filter((row) => row.userId === user.id).map((row) => programPayload(db, row)),
+      academics: db.academicRecords.filter((row) => row.userId === user.id).map(academicPayload),
+      certificates: db.certificates.filter((row) => row.userId === user.id).map(certificatePayload),
+      submissions: db.submissions
+        .filter((row) => row.userId === user.id)
+        .map((row) => ({ id: row.id, status: row.status, revision: row.revision, answer: row.answer, feedback: row.feedback, submittedAt: row.submittedAt })),
       supportRequests: db.tickets.filter((row) => row.userId === user.id).map(ticketPayload),
       storage: 'local-browser',
       note: STATIC_STORAGE_NOTICE
@@ -1760,6 +1757,8 @@ function readDbRoute<T>(
         const removedSubmissions = current.submissions.filter((row) => row.userId === user.id).map((row) => row.id);
         current.submissions = current.submissions.filter((row) => row.userId !== user.id);
         current.submissionEvents = current.submissionEvents.filter((row) => !removedSubmissions.includes(row.submissionId));
+        current.academicRecords = current.academicRecords.filter((row) => row.userId !== user.id);
+        current.certificates = current.certificates.filter((row) => row.userId !== user.id);
         current.tickets = current.tickets.filter((row) => row.userId !== user.id);
         current.notifications = current.notifications.filter((row) => row.userId !== user.id);
         current.session = null;
@@ -1829,7 +1828,168 @@ function readDbRoute<T>(
         (row) => row.userId === user.id && (row.status === 'open' || row.status === 'in_review')
       ).length
     };
+    const academicRows = db.academicRecords
+      .filter((row) => row.userId === user.id)
+      .map(academicPayload)
+      .sort((a, b) => b.schoolYear.localeCompare(a.schoolYear) || a.subject.localeCompare(b.subject));
+    const completed = db.programs
+      .filter((row) => row.userId === user.id)
+      .flatMap((program) => program.activities.filter((row) => row.status === 'completed'));
+    data.stage = gradeStage(profile?.gradeLevel);
+    data.academics = summarizeAcademics(academicRows);
+    data.academicRecords = academicRows;
+    data.certificates = db.certificates.filter((row) => row.userId === user.id).map(certificatePayload);
+    data.completion = completionFor(db, user.id);
+    data.growth = growthTimeline({
+      records: academicRows,
+      stageFor: gradeStage,
+      completedActivities: completed.map(() => ({ gradeLevel: profile?.gradeLevel ?? null })),
+      assessments: submitted.map((row) => ({ gradeLevel: profile?.gradeLevel ?? null, type: row.type }))
+    });
     return data as T;
+  }
+
+  // ---- student-owned academic records
+  if (route === 'GET /academics') {
+    const user = requireUser(db);
+    const records = db.academicRecords
+      .filter((row) => row.userId === user.id)
+      .map(academicPayload)
+      .sort((a, b) => b.schoolYear.localeCompare(a.schoolYear) || a.subject.localeCompare(b.subject));
+    return {
+      records,
+      summary: summarizeAcademics(records),
+      subjects: SUBJECTS,
+      gradeLevels: ACADEMIC_GRADES,
+      sources: GRADE_SOURCES,
+      note: 'Only you can see these records. A grade you enter is always labelled as self-reported.'
+    } as T;
+  }
+
+  const academicMatch = pathname.match(/^\/academics\/(\d+)$/);
+  if (route === 'POST /academics') {
+    const user = requireUser(db);
+    const problems = validateAcademicRecord(payload);
+    if (problems.length) throw new ApiError(400, 'INVALID_ACADEMIC_RECORD', problems[0]);
+    const normalized = normalizeAcademicRecord(payload);
+    return updateDb((current) => {
+      const duplicate = current.academicRecords.find(
+        (row) =>
+          row.userId === user.id &&
+          row.schoolYear === normalized.schoolYear &&
+          row.gradeLevel === normalized.gradeLevel &&
+          row.subject === normalized.subject
+      );
+      if (duplicate) {
+        throw new ApiError(409, 'DUPLICATE_RECORD', 'You already recorded this subject for that school year and grade.');
+      }
+      const record: LocalAcademicRecord = {
+        id: nextId(current),
+        userId: user.id,
+        ...normalized,
+        gradeLevel: normalized.gradeLevel as LocalAcademicRecord['gradeLevel'],
+        verificationStatus: 'self_reported',
+        createdAt: now(),
+        updatedAt: now()
+      };
+      current.academicRecords.push(record);
+      issueCertificate(current, user);
+      return { record: academicPayload(record) } as T;
+    });
+  }
+
+  if (academicMatch && method === 'PUT') {
+    const user = requireUser(db);
+    const id = Number(academicMatch[1]);
+    const problems = validateAcademicRecord(payload);
+    if (problems.length) throw new ApiError(400, 'INVALID_ACADEMIC_RECORD', problems[0]);
+    const normalized = normalizeAcademicRecord(payload);
+    return updateDb((current) => {
+      const record = current.academicRecords.find((row) => row.id === id && row.userId === user.id);
+      if (!record) throw new ApiError(404, 'ACADEMIC_RECORD_NOT_FOUND', 'Academic record not found');
+      // Verification status is deliberately not writable here.
+      Object.assign(record, normalized, { updatedAt: now() });
+      return { record: academicPayload(record) } as T;
+    });
+  }
+
+  if (academicMatch && method === 'DELETE') {
+    const user = requireUser(db);
+    const id = Number(academicMatch[1]);
+    return updateDb((current) => {
+      const record = current.academicRecords.find((row) => row.id === id && row.userId === user.id);
+      if (!record) throw new ApiError(404, 'ACADEMIC_RECORD_NOT_FOUND', 'Academic record not found');
+      current.academicRecords = current.academicRecords.filter((row) => row.id !== id);
+      return { ok: true } as T;
+    });
+  }
+
+  // ---- anonymous feedback (no account reference is stored)
+  if (route === 'POST /feedback') {
+    const user = requireUser(db);
+    if (user.role !== 'student') throw new ApiError(403, 'FORBIDDEN', 'Student feedback is collected from student accounts only.');
+    const rating = Number(payload.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new ApiError(400, 'INVALID_RATING', 'Choose a star rating from 1 to 5.');
+    }
+    return updateDb((current) => {
+      const redacted = redactFeedback(typeof payload.message === 'string' ? payload.message : '');
+      current.feedback.push({
+        id: nextId(current),
+        rating,
+        // Only the redacted text is kept; no raw free text is retained.
+        message: redacted,
+        redactedMessage: redacted,
+        createdAt: now()
+      });
+      return {
+        ok: true,
+        message:
+          'Thank you. Your rating and review are stored without your name or account, so administrators see only anonymous feedback.'
+      } as T;
+    });
+  }
+
+  // ---- certificates
+  if (route === 'GET /certificates') {
+    const user = requireUser(db);
+    return {
+      certificates: db.certificates
+        .filter((row) => row.userId === user.id)
+        .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))
+        .map(certificatePayload),
+      completion: completionFor(db, user.id),
+      disclaimer: CERTIFICATE_DISCLAIMER
+    } as T;
+  }
+
+  if (route === 'POST /certificates/issue') {
+    const user = requireUser(db);
+    return updateDb((current) => {
+      const completion = completionFor(current, user.id);
+      if (!completion.met) {
+        throw new ApiError(409, 'REQUIREMENTS_NOT_MET', 'Complete every configured requirement before a certificate can be issued.');
+      }
+      issueCertificate(current, user);
+      return {
+        certificate: certificatePayload(
+          current.certificates.find((row) => row.userId === user.id && !row.revokedAt) as LocalCertificateRecord
+        ),
+        completion
+      } as T;
+    });
+  }
+
+  const certificateMatch = pathname.match(/^\/certificates\/(\d+)\/revoke$/);
+  if (certificateMatch && method === 'POST') {
+    const user = requireUser(db);
+    return updateDb((current) => {
+      const record = current.certificates.find((row) => row.id === Number(certificateMatch[1]) && row.userId === user.id);
+      if (!record) throw new ApiError(404, 'CERTIFICATE_NOT_FOUND', 'Certificate not found');
+      record.revokedAt = record.revokedAt ?? now();
+      record.revokeReason = typeof payload.reason === 'string' ? payload.reason.slice(0, 300) : 'Revoked by the certificate holder.';
+      return { certificate: certificatePayload(record) } as T;
+    });
   }
 
   // ---- assessments
@@ -1860,7 +2020,13 @@ function readDbRoute<T>(
       return { assessment: assessmentPayload(db, ownAssessment(db, id, user.id)) } as T;
     }
     if (method === 'GET' && action === '/questions') {
-      return { questionnaireVersion: QUESTIONNAIRE_V1.version, questions: questionnaireMeta().questions } as T;
+      const record = ownAssessment(db, id, user.id);
+      return {
+        questionnaireVersion: record.questionnaireVersion,
+        questions: questionnaireMeta(
+          gradeNumber(record.questionnaireVersion) ? `Grade ${gradeNumber(record.questionnaireVersion)}` : null
+        ).questions
+      } as T;
     }
     if (method === 'PATCH' && action === '/answers') {
       return saveAnswers(user, id, payload.answers) as T;

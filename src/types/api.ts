@@ -91,11 +91,92 @@ export interface QuestionnaireMeta {
   version: string;
   title: string;
   notes: string;
+  gradeLevel?: string | null;
+  stage?: string;
+  intro?: string;
+  readingLevel?: string;
   algorithmVersion: string;
   validationNotice: string;
   categories: { key: string; label: string; description: string; developing?: string }[];
   sections: string[];
   questions: Question[];
+}
+
+export interface GradeStage {
+  grade: number;
+  stage: string;
+  purpose: string;
+  summary: string;
+  tone: string;
+  readingLevel: string;
+  questionnaireSize: number;
+  activityTier: string;
+  intro: string;
+}
+
+export interface AcademicRecord {
+  id: number;
+  schoolYear: string;
+  gradeLevel: string;
+  subject: string;
+  firstGrading: number | null;
+  secondGrading: number | null;
+  thirdGrading: number | null;
+  fourthGrading: number | null;
+  finalGrade: number | null;
+  average: number | null;
+  source: string;
+  verificationStatus: 'self_reported' | 'school_verified';
+  reference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AcademicSummary {
+  hasData: boolean;
+  recordCount: number;
+  overall: number | null;
+  trend: number | null;
+  subjects: { subject: string; average: number; records: number; years: number }[];
+  years: { schoolYear: string; average: number; records: number }[];
+  levels: { gradeLevel: string; average: number | null; records: number }[];
+  periods: { period: string; average: number | null }[];
+  strongest: { subject: string; average: number } | null;
+  needsSupport: { subject: string; average: number } | null;
+  verification: { selfReported: number; schoolVerified: number };
+  note: string;
+}
+
+export interface GrowthStage {
+  gradeLevel: string;
+  stage: string;
+  purpose: string;
+  academicAverage: number | null;
+  subjects: string[];
+  activities: number;
+  assessments: number;
+  status: 'recorded' | 'upcoming';
+}
+
+export interface CompletionState {
+  met: boolean;
+  percent: number;
+  checklist: { key: string; label: string; complete: boolean; current: number; required: number }[];
+  requirements: { questionnaires: number; activities: number; academicRecords: number };
+}
+
+export interface Certificate {
+  id: number;
+  code: string;
+  title: string;
+  program: string;
+  gradeLevel: string | null;
+  requirements: { questionnaires: number; activities: number; academicRecords: number };
+  issuedAt: string;
+  revokedAt: string | null;
+  status: 'valid' | 'revoked' | 'not_found';
+  verifyUrl: string;
+  disclaimer: string;
 }
 
 export interface CategoryScore {
@@ -250,7 +331,7 @@ export interface SubmissionSummary {
 }
 
 export interface SubmissionDetail extends SubmissionSummary {
-  /** Data URL, returned only to the owner and to an authorised reviewer. */
+  /** Data URL, returned only to the student who owns the submission. */
   attachment: (SubmissionAttachment & { data: string }) | null;
   events?: { id: number; action: string; actorRole: string; actorName: string; note: string | null; createdAt: string }[];
 }
@@ -310,29 +391,15 @@ export interface Programme {
   };
 }
 
-export interface AdminSubmissionRow {
-  id: number;
-  status: SubmissionStatus;
-  revision: number;
-  student: { id: number; name: string; email: string };
-  activity: { id: number; programActivityId: number; title: string; strandSlug: string; strandCode: string };
-  program: { id: number; name: string; progressPercent: number };
-  submittedAt: string | null;
-  reviewedAt: string | null;
-  reviewerName: string | null;
-  attachmentName: string | null;
-  feedback: string | null;
-}
-
-export interface AdminSubmissionDetail extends AdminSubmissionRow {
-  answer: string;
-  attachment: (SubmissionAttachment & { data: string }) | null;
-  events: { id: number; action: string; actorRole: string; actorName: string; note: string | null; createdAt: string }[];
-}
-
 export interface DashboardData {
   user: User;
   profile: Profile | null;
+  stage?: GradeStage;
+  academics?: AcademicSummary;
+  academicRecords?: AcademicRecord[];
+  certificates?: Certificate[];
+  completion?: CompletionState;
+  growth?: GrowthStage[];
   assessment: {
     preSubmitted: number;
     postSubmitted: number;

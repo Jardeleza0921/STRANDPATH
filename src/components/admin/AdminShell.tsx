@@ -5,7 +5,6 @@ import {
   ArrowLeftIcon,
   BarChart3Icon,
   BuildingIcon,
-  ClipboardCheckIcon,
   ClipboardListIcon,
   FileClockIcon,
   LayoutDashboardIcon,
@@ -13,8 +12,8 @@ import {
   LifeBuoyIcon,
   LogOutIcon,
   MenuIcon,
+  MessageSquareIcon,
   SettingsIcon,
-  UsersIcon,
   XIcon
 } from 'lucide-react';
 import { Logo } from '../ui/Logo';
@@ -30,12 +29,11 @@ const groups: PortalNavGroup[] = [
     label: 'Primary',
     items: [
       { to: '/admin', label: 'Overview', icon: LayoutDashboardIcon, end: true },
-      { to: '/admin/schools', label: 'Schools', icon: BuildingIcon },
-      { to: '/admin/students', label: 'Students', icon: UsersIcon },
-      { to: '/admin/analytics', label: 'Engagement', icon: BarChart3Icon },
-      { to: '/admin/reviews', label: 'Programme reviews', icon: ClipboardCheckIcon },
-      { to: '/admin/questionnaire', label: 'Questionnaire', icon: ClipboardListIcon },
-      { to: '/admin/tickets', label: 'Feedback', icon: LifeBuoyIcon }
+      { to: '/admin/analytics', label: 'Aggregate engagement', icon: BarChart3Icon },
+      { to: '/admin/schools', label: 'School adoption', icon: BuildingIcon },
+      { to: '/admin/feedback', label: 'Anonymous feedback', icon: MessageSquareIcon },
+      { to: '/admin/questionnaire', label: 'Questionnaires', icon: ClipboardListIcon },
+      { to: '/admin/tickets', label: 'Support inbox', icon: LifeBuoyIcon }
     ]
   },
   {

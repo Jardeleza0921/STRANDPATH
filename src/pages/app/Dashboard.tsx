@@ -5,9 +5,11 @@ import {
   BarChart3Icon,
   ClipboardListIcon,
   CompassIcon,
+  GraduationCapIcon,
   MessageCircleIcon,
   SparklesIcon,
-  TargetIcon
+  TargetIcon,
+  TrendingUpIcon
 } from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
 import { DashboardData, NotificationItem } from '../../types/api';
@@ -93,6 +95,17 @@ export function Dashboard() {
           </Button>
         }
       />
+
+      {data.stage && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3">
+          <p className="text-[12.5px] text-ink">
+            <span className="font-semibold text-brand-dark">{data.stage.stage}</span> · {data.stage.purpose}
+          </p>
+          <Link to="/app/academics" className="text-[12px] font-medium text-brand hover:text-brand-dark">
+            Open academic growth →
+          </Link>
+        </div>
+      )}
 
       {notices.length > 0 && (
         <div className="mt-6">
@@ -278,6 +291,73 @@ export function Dashboard() {
         <Stat label="Support requests" value={data.openTickets} note="Open or in review" />
       </div>
 
+      <div className="mt-6 grid gap-4 md:grid-cols-3">
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <TrendingUpIcon className="h-4 w-4 text-brand" aria-hidden />
+              <h2 className="text-[14px] font-semibold text-ink">Academic snapshot</h2>
+            </div>
+            <Link to="/app/academics" className="text-[11.5px] font-medium text-brand hover:underline">Open</Link>
+          </div>
+          {data.academics?.hasData ? (
+            <>
+              <p className="mt-3 text-[26px] font-semibold tabular-nums text-ink">{data.academics.overall}%</p>
+              <p className="text-[12px] text-muted">Average across {data.academics.recordCount} record(s)</p>
+              <p className="mt-2 text-[12px] leading-relaxed text-ink">
+                {data.academics.strongest ? `Strongest: ${data.academics.strongest.subject}.` : ''}{' '}
+                {data.academics.trend !== null ? `Change across years: ${data.academics.trend > 0 ? '+' : ''}${data.academics.trend} points.` : ''}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+              Add a subject grade to see your private subject averages, trends and growth timeline.
+            </p>
+          )}
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <GraduationCapIcon className="h-4 w-4 text-brand" aria-hidden />
+              <h2 className="text-[14px] font-semibold text-ink">Completion</h2>
+            </div>
+            <Link to="/app/certificates" className="text-[11.5px] font-medium text-brand hover:underline">Certificates</Link>
+          </div>
+          <p className="mt-3 text-[26px] font-semibold tabular-nums text-ink">{data.completion?.percent ?? 0}%</p>
+          <p className="text-[12px] text-muted">of your STRANDPATH requirements</p>
+          <div className="mt-2 space-y-1.5">
+            {(data.completion?.checklist ?? []).map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-2 text-[11.5px]">
+                <span className={item.complete ? 'text-ink' : 'text-muted'}>{item.label}</span>
+                <span className="tabular-nums text-faint">{Math.min(item.current, item.required)}/{item.required}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <SparklesIcon className="h-4 w-4 text-brand" aria-hidden />
+              <h2 className="text-[14px] font-semibold text-ink">Recent achievements</h2>
+            </div>
+            <Link to="/app/achievements" className="text-[11.5px] font-medium text-brand hover:underline">All</Link>
+          </div>
+          <p className="mt-3 text-[13px] leading-relaxed text-ink">
+            {data.certificates && data.certificates.length > 0
+              ? `${data.certificates.length} certificate(s) issued.`
+              : 'No certificate yet. Keep going with your improvement activities.'}
+          </p>
+          <p className="mt-1 text-[12px] text-muted">
+            {(data.growth ?? []).filter((stage) => stage.status === 'recorded').length} of 4 grade stages have records.
+          </p>
+          <Link to="/app/achievements" className="mt-3 inline-flex items-center gap-1 text-[12px] font-medium text-brand hover:text-brand-dark">
+            See my achievements →
+          </Link>
+        </Card>
+      </div>
+
       <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card className="p-6">
           {latest ? (
@@ -392,7 +472,7 @@ export function Dashboard() {
                 </div>
                 <p className="mt-2 text-[12px] text-muted">
                   {data.program.progress.completed} of {data.program.progress.total} activities approved
-                  {data.program.progress.awaitingReview > 0 ? ` · ${data.program.progress.awaitingReview} awaiting review` : ''}
+                  {data.program.progress.needsRevision > 0 ? ` · ${data.program.progress.needsRevision} needs revision` : ''}
                 </p>
                 <div className="mt-3">
                   <Button to="/app/program" size="sm" variant="secondary">

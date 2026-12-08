@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS questionnaires (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   version TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
+  grade_level TEXT,
   status TEXT NOT NULL CHECK(status IN ('draft','active','archived')),
   validation_status TEXT NOT NULL DEFAULT 'published',
   validated_at TEXT,
@@ -232,6 +233,67 @@ CREATE TABLE IF NOT EXISTS activity_submission_events (
 );
 CREATE INDEX IF NOT EXISTS idx_submission_events ON activity_submission_events(submission_id, created_at);
 
+CREATE TABLE IF NOT EXISTS academic_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  school_year TEXT NOT NULL,
+  grade_level TEXT NOT NULL CHECK(grade_level IN ('Grade 6','Grade 7','Grade 8','Grade 9')),
+  subject TEXT NOT NULL,
+  first_grading REAL,
+  second_grading REAL,
+  third_grading REAL,
+  fourth_grading REAL,
+  final_grade REAL,
+  source TEXT NOT NULL DEFAULT 'My own record',
+  verification_status TEXT NOT NULL DEFAULT 'self_reported' CHECK(verification_status IN ('self_reported','school_verified')),
+  reference TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_academic_records_user ON academic_records(user_id, school_year, grade_level);
+
+-- Anonymous feedback deliberately has no user_id, email or account reference.
+CREATE TABLE IF NOT EXISTS feedback_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+  message TEXT NOT NULL DEFAULT '',
+  redacted_message TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS certificates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  program TEXT NOT NULL,
+  grade_level TEXT,
+  requirements TEXT NOT NULL,
+  issued_at TEXT NOT NULL,
+  revoked_at TEXT,
+  revoke_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_certificates_user ON certificates(user_id, issued_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_certificates_code ON certificates(code);
+
+CREATE TABLE IF NOT EXISTS certificate_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  certificate_id INTEGER NOT NULL REFERENCES certificates(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- Technical metadata only: never student answers, prompts or reports.
+CREATE TABLE IF NOT EXISTS system_technical_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  latency_ms INTEGER,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS support_tickets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -317,7 +379,8 @@ export function migrate(db) {
     ['questionnaires', 'validation_status', "TEXT NOT NULL DEFAULT 'published'"],
     ['questionnaires', 'validated_at', 'TEXT'],
     ['questionnaires', 'change_notes', 'TEXT'],
-    ['activities', 'strand_slug', 'TEXT']
+    ['activities', 'strand_slug', 'TEXT'],
+    ['questionnaires', 'grade_level', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -328,6 +391,17 @@ export function migrate(db) {
   // Earlier versions supported Grade 10-12. Those grades are out of scope now,
   // so the stored value is cleared and the student confirms Grade 6-9 again.
   db.exec("UPDATE profiles SET grade_level = NULL WHERE grade_level IN ('Grade 10','Grade 11','Grade 12')");
+  // The administrator review workflow was removed. Work that was waiting for a
+  // reviewer is returned to the student with an explanation so they can submit
+  // it for the automatic completion check instead of being locked forever.
+  db.exec(`
+    UPDATE activity_submissions
+       SET status = 'needs_revision',
+           feedback = 'Administrator review is no longer used. Submit this work again so the automatic completion check can approve it.',
+           reviewer_name = NULL,
+           reviewed_at = NULL
+     WHERE status IN ('submitted', 'under_review')
+  `);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub) WHERE google_sub IS NOT NULL');
   db.prepare(
     `INSERT INTO meta (key, value) VALUES ('schema_version', ?)

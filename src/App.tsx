@@ -52,17 +52,20 @@ import { Assistance } from './pages/app/Assistance';
 import { Support } from './pages/app/Support';
 import { Profile } from './pages/app/Profile';
 import { Settings } from './pages/app/Settings';
+import { AcademicGrowth } from './pages/app/AcademicGrowth';
+import { Achievements } from './pages/app/Achievements';
+import { Certificates } from './pages/app/Certificates';
+import { Feedback } from './pages/app/Feedback';
+import { VerifyCertificate } from './pages/site/VerifyCertificate';
 
 import { AdminOverview } from './pages/admin/AdminOverview';
 import { AdminSchools } from './pages/admin/AdminSchools';
-import { AdminStudents } from './pages/admin/AdminStudents';
-import { AdminStudentDetail } from './pages/admin/AdminStudentDetail';
+import { AdminFeedback } from './pages/admin/AdminFeedback';
 import { AdminQuestionnaire } from './pages/admin/AdminQuestionnaire';
 import { AdminStrands } from './pages/admin/AdminStrands';
 import { AdminActivities } from './pages/admin/AdminActivities';
 import { AdminTickets } from './pages/admin/AdminTickets';
 import { AdminAnalytics } from './pages/admin/AdminAnalytics';
-import { AdminReviews } from './pages/admin/AdminReviews';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminLogs } from './pages/admin/AdminLogs';
 
@@ -95,6 +98,7 @@ export function App() {
               <Route path="/design-system" element={<DesignSystem />} />
               <Route path="/mobile" element={<MobileApp />} />
               <Route path="/mobile/all" element={<MobileGallery />} />
+              <Route path="/verify/:code" element={<VerifyCertificate />} />
             </Route>
 
             <Route
@@ -140,6 +144,10 @@ export function App() {
               <Route path="support/requests" element={<Support />} />
               <Route path="profile" element={<Profile />} />
               <Route path="settings" element={<Settings />} />
+              <Route path="academics" element={<AcademicGrowth />} />
+              <Route path="achievements" element={<Achievements />} />
+              <Route path="certificates" element={<Certificates />} />
+              <Route path="feedback" element={<Feedback />} />
             </Route>
 
             {<Route
@@ -151,16 +159,13 @@ export function App() {
               }
             >
               <Route index element={<AdminOverview />} />
-              <Route path="students" element={<AdminStudents />} />
               <Route path="schools" element={<AdminSchools />} />
-              <Route path="students/:id" element={<AdminStudentDetail />} />
               <Route path="questionnaire" element={<AdminQuestionnaire />} />
               <Route path="strands" element={<AdminStrands />} />
               <Route path="activities" element={<AdminActivities />} />
               <Route path="tickets" element={<AdminTickets />} />
-              <Route path="feedback" element={<AdminTickets />} />
+              <Route path="feedback" element={<AdminFeedback />} />
               <Route path="analytics" element={<AdminAnalytics />} />
-              <Route path="reviews" element={<AdminReviews />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />
             </Route>}

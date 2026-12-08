@@ -23,7 +23,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     name: 'STRANDPATH Demo Administrator',
     email: 'admin@strandpath.demo',
     password: 'admin12345',
-    description: 'Administrator area: overview, students, questionnaire, analytics and settings.'
+    description: 'Administrator area: aggregate overview, questionnaire, analytics and settings.'
   },
   {
     role: 'student',

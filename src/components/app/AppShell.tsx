@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
+  AwardIcon,
   BarChart3Icon,
   BookOpenIcon,
+  GraduationCapIcon,
   ClipboardListIcon,
   CompassIcon,
   FlagIcon,
@@ -20,6 +22,8 @@ import {
   ScaleIcon,
   SettingsIcon,
   SparklesIcon,
+  StarIcon,
+  TrendingUpIcon,
   UserIcon,
   XIcon
 } from 'lucide-react';
@@ -63,23 +67,27 @@ const groups: PortalNavGroup[] = [
     id: 'assistance',
     label: 'Strand assistance',
     items: [
-      { to: '/app/assistance', label: 'Personalized assistance', icon: MessageCircleIcon },
+      { to: '/app/assistance', label: 'Personalized guidance', icon: MessageCircleIcon },
       { to: '/app/program', label: 'Improvement program', icon: SparklesIcon, end: true },
-      { to: '/app/progress', label: 'My progress', icon: BarChart3Icon }
+      { to: '/app/activities', label: 'Recommended activities', icon: LayersIcon },
+      { to: '/app/learning-guide', label: 'Learning guide', icon: BookOpenIcon }
     ]
   },
   {
-    id: 'resources',
-    label: 'Learning resources',
+    id: 'growth',
+    label: 'My growth',
     items: [
-      { to: '/app/learning-guide', label: 'Learning guide', icon: BookOpenIcon },
-      { to: '/app/activities', label: 'Recommended activities', icon: LayersIcon }
+      { to: '/app/academics', label: 'Academic growth', icon: TrendingUpIcon },
+      { to: '/app/progress', label: 'My progress', icon: BarChart3Icon },
+      { to: '/app/achievements', label: 'My achievements', icon: AwardIcon },
+      { to: '/app/certificates', label: 'My certificates', icon: GraduationCapIcon }
     ]
   },
   {
     id: 'support',
     label: 'Feedback and support',
     items: [
+      { to: '/app/feedback', label: 'Anonymous feedback', icon: StarIcon },
       { to: '/app/support', label: 'Get help', icon: LifeBuoyIcon, end: true },
       { to: '/app/support/requests', label: 'My requests', icon: MessageCircleIcon }
     ]
@@ -88,8 +96,8 @@ const groups: PortalNavGroup[] = [
     id: 'account',
     label: 'My account',
     items: [
-      { to: '/app/profile', label: 'Profile', icon: UserIcon },
-      { to: '/app/settings', label: 'Preferences', icon: SettingsIcon }
+      { to: '/app/profile', label: 'My profile', icon: UserIcon },
+      { to: '/app/settings', label: 'Settings', icon: SettingsIcon }
     ]
   }
 ];

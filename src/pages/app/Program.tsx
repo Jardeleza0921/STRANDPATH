@@ -44,7 +44,7 @@ function ActivityRow({ activity }: { activity: ProgrammeActivity }) {
           <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{activity.instructions}</p>
           {activity.submission?.feedback && activity.status === 'needs_revision' && (
             <p className="mt-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[12px] leading-relaxed text-warn">
-              <span className="font-semibold">Reviewer:</span> {activity.submission.feedback}
+              <span className="font-semibold">Automatic check:</span> {activity.submission.feedback}
             </p>
           )}
           <p className="mt-1.5 text-[11.5px] text-faint">
@@ -150,8 +150,8 @@ export function Program() {
         title="Improvement Program"
         description={
           program
-            ? `Practice built for ${strandLabel ?? program.strandSlug.toUpperCase()}, sequenced from your latest assessment. Work is submitted for review and counts only when a reviewer approves it.`
-            : 'A working programme of strand-specific activities: read the instructions, submit your work, and receive a review decision.'
+            ? `Practice built for ${strandLabel ?? program.strandSlug.toUpperCase()}, sequenced from your latest assessment. Work is checked automatically and counts only when it meets the activity's completion requirements.`
+            : 'A working programme of strand-specific activities: read the instructions, submit your work, and get an automatic completion check.'
         }
         actions={
           <>
@@ -190,8 +190,8 @@ export function Program() {
                   </p>
                   <ul className="mt-3 space-y-1 text-[12.5px] text-muted">
                     <li>• Every activity is tied to {strandLabel} and a dimension it develops.</li>
-                    <li>• You save drafts and submit when ready; nothing counts as complete until it is approved.</li>
-                    <li>• A reviewer can return work with feedback, and you can revise and resubmit.</li>
+                    <li>• You save drafts and submit when ready; nothing counts as complete until the automatic check approves it.</li>
+                    <li>• If the check returns your work, it explains what to add and you can revise and resubmit.</li>
                   </ul>
                   <div className="mt-4">
                     <Button onClick={generate} disabled={busy}>
@@ -254,7 +254,7 @@ export function Program() {
 
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                { label: 'Awaiting review', value: progress?.awaitingReview ?? 0 },
+                { label: 'Approved', value: progress?.completed ?? 0 },
                 { label: 'In progress', value: progress?.inProgress ?? 0 },
                 { label: 'Needs revision', value: progress?.needsRevision ?? 0 },
                 { label: 'Not started', value: progress?.notStarted ?? 0 }
@@ -291,13 +291,8 @@ export function Program() {
             <>
               <StatusGroup
                 title="Needs revision"
-                description="A reviewer asked for changes. Open the activity to read the feedback and resubmit."
+                description="The automatic check asked for changes. Open the activity to read the feedback and resubmit."
                 activities={group(['needs_revision'])}
-              />
-              <StatusGroup
-                title="Awaiting review"
-                description="Submitted work stays here until a reviewer approves it or returns it."
-                activities={group(['submitted', 'under_review'])}
               />
               <StatusGroup
                 title="In progress"
@@ -311,7 +306,7 @@ export function Program() {
               />
               <StatusGroup
                 title="Approved"
-                description="Work a reviewer approved. Only these count toward progress."
+                description="Work that passed the automatic completion check. Only these count toward progress."
                 activities={group(['completed'])}
               />
             </>
@@ -345,7 +340,7 @@ export function Program() {
 
       {!program && activities.length === 0 && strand && (
         <p className="mt-4 flex items-center gap-1.5 text-[11.5px] text-faint">
-          <ClockIcon className="h-3.5 w-3.5" aria-hidden /> Nothing is marked complete until a reviewer approves it.
+          <ClockIcon className="h-3.5 w-3.5" aria-hidden /> Nothing is marked complete until it passes the automatic completion check.
         </p>
       )}
 
@@ -360,9 +355,9 @@ export function Program() {
 
       {isStaticMode() && (
         <p className="mt-6 rounded-lg border border-line bg-canvas px-4 py-3 text-[11.5px] leading-relaxed text-muted">
-          <span className="font-medium text-ink">This static build:</span> drafts, submissions and reviews are kept
-          in this browser only. {STATIC_STORAGE_NOTICE} A reviewer using another device or browser cannot see work
-          saved here; use the optional server backend for shared school records.
+          <span className="font-medium text-ink">This static build:</span> drafts, submissions and automatic checks
+          are kept in this browser only. {STATIC_STORAGE_NOTICE} Another device or browser cannot see work saved
+          here; use the optional server backend for shared school records.
         </p>
       )}
 

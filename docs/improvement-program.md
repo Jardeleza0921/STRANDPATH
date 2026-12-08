@@ -1,6 +1,6 @@
 # Improvement Program
 
-How the student Improvement Program, its strand-specific activity library, submissions, reviews and progress work in STRANDPATH.
+How the student Improvement Program, its strand-specific activity library, automatic completion checks and progress work in STRANDPATH. No administrator grades or reviews individual student work.
 
 ## Strand-specific activities
 
@@ -10,7 +10,7 @@ How the student Improvement Program, its strand-specific activity library, submi
   - title, type, tier, difficulty, minutes, objectives, instructions, completion criteria and optional self-check
 - `shared/content.js` exports `DIMENSION_ACTIVITIES` (the original generic practice library) and `ACTIVITIES`, the merged library. Only entries with a `strand` value are used to build programmes.
 - Programme generation picks targets from the selected strand's weighted dimensions, limited to dimensions the strand library actually covers, and only draws activities where `strand === selected strand`. A strand with no activities produces an empty state, never invented work.
-- If a student changes strand through the authorised selection flow (results page → choose strand), generating again archives the old programme and builds a new one for the new strand. Earlier programmes, submissions and review decisions stay on record.
+- If a student changes strand through the authorised selection flow (results page → choose strand), generating again archives the old programme and builds a new one for the new strand. Earlier programmes and approved work stay on the student's record.
 
 ## Statuses
 
@@ -19,16 +19,22 @@ Submission status (`activity_submissions.status`):
 | Status | Meaning |
 | --- | --- |
 | `draft` | Saved by the student; editable; not complete |
-| `submitted` | Sent for review; locked until a decision |
-| `under_review` | A reviewer started reviewing |
-| `needs_revision` | Returned with mandatory feedback; editable and resubmittable |
-| `approved` | Approved by a reviewer; counts toward progress |
+| `approved` | Passed the automatic completion check; counts toward progress |
+| `needs_revision` | Returned by the automatic check with specific feedback; editable and resubmittable |
 
 Activity status is derived (`shared/program.js` → `deriveActivityStatus`):
 
-`not_started` → `in_progress` (draft) → `submitted` → `under_review` → `needs_revision` (loops back) or `completed` (approved).
+`not_started` → `in_progress` (draft) → `needs_revision` (loops back) or `completed` (approved).
 
-The legacy `program_activities.status` column still exists (`not_started`, `in_progress`, `completed`) and is only set to `completed` by a reviewer decision.
+## Automatic completion check
+
+`shared/evaluation.js` replaces the removed reviewer workflow. On submit, the server or browser-local backend runs the same check:
+
+1. If the activity has a self-check, every question must be answered. A score below **60%** returns the work with the explanation for each missed question.
+2. The written response must be at least **40 characters**, or a file attachment must be present.
+3. When both pass, the submission is `approved` immediately and the returned feedback states exactly what was checked.
+
+This is a completion check, not a grade. Returned work is never counted, and approved work cannot be edited or submitted again (HTTP 409).
 
 ## Progress calculation
 
@@ -37,10 +43,9 @@ One rule everywhere (`calculateProgress` in `shared/program.js`):
 - `total` = activities in the programme
 - `completed` = activities whose submission is `approved`
 - `percent = round(completed / total * 100)`, and `0` with `hasActivities: false` when there are no activities
-- drafts, `submitted` and `under_review` never count as complete; `needsRevision` never counts
-- `awaitingReview = submitted + underReview`
+- drafts and returned work never count as complete
 
-Both the static/local backend and the Node API return a `progress` object with these fields, and the student and admin screens read only that object.
+Both the static/local backend and the Node API return a `progress` object with these fields, and the student screens read only that object.
 
 ## API
 
@@ -49,34 +54,39 @@ Student (auth required, ownership enforced server-side):
 - `GET /api/program-activities/:id` → activity, own submission (with attachment), programme progress
 - `POST /api/program-activities/:id/start`
 - `POST /api/program-activities/:id/draft` `{ answer, attachment? }`
-- `POST /api/program-activities/:id/submit` `{ answer, attachment?, responses? }`
+- `POST /api/program-activities/:id/submit` `{ answer, attachment?, responses? }` → `approved` or `needs_revision` with feedback
 
 Attachments: PDF, PNG, JPEG, WebP or TXT, 2 MB maximum, stored as a data URL with the submission.
 
-Reviewer (administrator role only):
+There is **no administrator submission route**. `/api/admin/submissions`, `/api/admin/students` and the former review endpoints return 404, and no page in the administrator area links to them.
 
-- `GET /api/admin/submissions?status=`
-- `GET /api/admin/submissions/:id`
-- `POST /api/admin/submissions/:id/review` `{ decision: "under_review" | "approved" | "needs_revision", feedback }`
-  - returning work requires feedback of at least 5 characters
-  - approval sets the programme activity to `completed` and marks the programme complete when every activity is approved
+## Certificates
 
-Students cannot call these routes (HTTP 403), and cannot write to another student's programme activity (HTTP 404).
+- Completion is evaluated against the requirements configured in administrator settings (`questionnaires`, `activities`, `academicRecords`).
+- When every requirement is met, `POST /api/certificates/issue` issues one certificate with a unique `SP-XXXX-XXXXX` code.
+- Approved activity submissions are the only work that counts. A student cannot tick a requirement manually.
+- `GET /api/certificates/verify/:code` is public and masks the holder's name. It returns only the title, programme, grade, issue date, status and disclaimer.
+- The holder can revoke a certificate with a reason. Revocations are kept in `certificate_events`.
+- Every certificate states that it is a STRANDPATH completion record, **not a DepEd diploma**, and does not replace school graduation credentials.
+- Administrators see only aggregate issued/valid/revoked counts.
 
 ## Database
 
-Server mode (`server/db.js`, schema version 3) adds:
+Server mode (`server/db.js`, schema version 4) adds:
 
 - `activities.strand_slug` (nullable; additive migration)
 - `activity_submissions` — one row per programme activity, unique on `program_activity_id`
-- `activity_submission_events` — append-only history (`draft_saved`, `submitted`, `review_started`, `approved`, `returned`)
+- `activity_submission_events` — append-only history (`draft_saved`, `submitted`, `approved`, `returned`)
+- `academic_records` — student-owned grades with a verification label
+- `feedback_entries` — rating and redacted text with **no** user id or email
+- `certificates` and `certificate_events`
+- `system_technical_log` — aggregate technical events only
+- `questionnaires.grade_level` — one published version per grade
 
-Existing databases keep every record; the new tables start empty. `npm run seed` inserts the new strand activities.
+Existing databases keep every record; migrations are additive. `npm run seed` inserts the new strand activities, the four grade questionnaires and the default completion requirements.
 
 ## Static (browser-local) mode limitations
 
-- Accounts, drafts, submissions, reviews and attachments are stored in `localStorage` in one browser. They are not shared between devices, browsers or people, and clearing site data removes them.
-- The demo administrator account in the same browser can review submissions; a teacher on another computer cannot see them. Shared school review needs the optional Node backend (`VITE_API_MODE=server`).
+- Accounts, drafts, submissions, academic records, certificates and feedback are stored in `localStorage` in one browser. They are not shared between devices, browsers or people, and clearing site data removes them.
+- The demo administrator account in the same browser sees aggregate counts only; it cannot open any student's work, grades or certificate.
 - Browser-local data is under the user's control, so the static build cannot provide the same tamper resistance as the server. Server mode enforces roles and ownership on every request.
-
-The above is also stated in the app itself on the Improvement Program page and in the static settings notice.

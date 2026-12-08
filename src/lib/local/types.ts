@@ -18,6 +18,7 @@ export interface LocalSettingsRecord {
   retentionMonths: number;
   supportEmail: string;
   notice: string;
+  requirements: { questionnaires: number; activities: number; academicRecords: number };
 }
 
 export interface LocalProfileRecord {
@@ -156,10 +157,51 @@ export interface LocalSubmissionEvent {
   id: number;
   submissionId: number;
   action: 'draft_saved' | 'submitted' | 'review_started' | 'approved' | 'returned';
-  actorRole: 'student' | 'admin';
+  actorRole: 'student' | 'admin' | 'system';
   actorName: string;
   note: string | null;
   createdAt: string;
+}
+
+/** One student-owned subject record. Verification is never student-writable. */
+export interface LocalAcademicRecord {
+  id: number;
+  userId: number;
+  schoolYear: string;
+  gradeLevel: 'Grade 6' | 'Grade 7' | 'Grade 8' | 'Grade 9';
+  subject: string;
+  firstGrading: number | null;
+  secondGrading: number | null;
+  thirdGrading: number | null;
+  fourthGrading: number | null;
+  finalGrade: number | null;
+  source: string;
+  verificationStatus: 'self_reported' | 'school_verified';
+  reference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Anonymous feedback: deliberately no userId or account reference. */
+export interface LocalFeedbackRecord {
+  id: number;
+  rating: number;
+  message: string;
+  redactedMessage: string;
+  createdAt: string;
+}
+
+export interface LocalCertificateRecord {
+  id: number;
+  userId: number;
+  code: string;
+  title: string;
+  program: string;
+  gradeLevel: string | null;
+  requirements: { questionnaires: number; activities: number; academicRecords: number };
+  issuedAt: string;
+  revokedAt: string | null;
+  revokeReason: string | null;
 }
 
 export interface LocalTicketMessage {
@@ -198,7 +240,7 @@ export interface LocalSession {
 }
 
 export interface LocalDatabase {
-  version: 2;
+  version: 4;
   nextId: number;
   users: LocalUserRecord[];
   profiles: Record<string, LocalProfileRecord>;
@@ -206,6 +248,9 @@ export interface LocalDatabase {
   programs: LocalProgramRecord[];
   submissions: LocalSubmissionRecord[];
   submissionEvents: LocalSubmissionEvent[];
+  academicRecords: LocalAcademicRecord[];
+  feedback: LocalFeedbackRecord[];
+  certificates: LocalCertificateRecord[];
   tickets: LocalTicketRecord[];
   notifications: LocalNotificationRecord[];
   settings: LocalSettingsRecord;
