@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS activity_submissions (
   reviewer_id INTEGER REFERENCES users(id),
   reviewer_name TEXT,
   feedback TEXT,
+  evaluation_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -380,7 +381,8 @@ export function migrate(db) {
     ['questionnaires', 'validated_at', 'TEXT'],
     ['questionnaires', 'change_notes', 'TEXT'],
     ['activities', 'strand_slug', 'TEXT'],
-    ['questionnaires', 'grade_level', 'TEXT']
+    ['questionnaires', 'grade_level', 'TEXT'],
+    ['activity_submissions', 'evaluation_json', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();

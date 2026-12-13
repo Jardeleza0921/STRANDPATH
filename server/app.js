@@ -375,6 +375,7 @@ function submissionPayload(db, row, { includeAttachment = false } = {}) {
     reviewedAt: row.reviewed_at,
     reviewerName: row.reviewer_name,
     feedback: row.feedback,
+    evaluation: parseJson(row.evaluation_json, null),
     updatedAt: row.updated_at,
     ...(includeAttachment ? { events: submissionEvents(db, row.id) } : {})
   };
@@ -1179,14 +1180,35 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
     let checkScore = null;
     let checkFeedback = null;
+    let evaluation = null;
 
     if (submit) {
-      const activity = get(db, 'SELECT check_questions FROM activities WHERE id = ?', row.activity_id);
+      const activity = get(
+        db,
+        'SELECT slug, title, objectives, instructions, completion_criteria, check_questions, strand_slug FROM activities WHERE id = ?',
+        row.activity_id
+      );
       const check = parseJson(activity?.check_questions, null);
       const responses = Array.isArray(body.responses) ? body.responses : [];
       // Completion is decided against the activity's configured requirements by
       // the shared evaluator. No administrator reads the student's work.
-      const evaluation = evaluateSubmission({ answer, attachment: attachment ?? null, check, responses });
+      evaluation = evaluateSubmission({
+        answer,
+        attachment: attachment ?? null,
+        check,
+        responses,
+        activity: activity
+          ? {
+              slug: activity.slug,
+              title: activity.title,
+              objectives: parseJson(activity.objectives, []),
+              instructions: activity.instructions,
+              completionCriteria: activity.completion_criteria,
+              strand: activity.strand_slug
+            }
+          : null,
+        strand: row.strand_slug
+      });
       checkScore = evaluation.checkScore;
       checkFeedback = evaluation.feedback;
       const approved = evaluation.status === 'approved';
@@ -1195,10 +1217,11 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
         run(
           db,
           `UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = NULL,
-             reviewer_name = 'Automatic completion check', feedback = ?, updated_at = ? WHERE id = ?`,
+             reviewer_name = 'Automatic completion check', feedback = ?, evaluation_json = ?, updated_at = ? WHERE id = ?`,
           evaluation.status,
           approved ? reviewedAt : null,
           evaluation.feedback,
+          JSON.stringify(evaluation.evaluation ?? null),
           reviewedAt,
           submissionId
         );
@@ -1252,7 +1275,8 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
         includeAttachment: true
       }),
       checkScore,
-      checkFeedback
+      checkFeedback,
+      evaluation: evaluation ? evaluation.evaluation ?? null : null
     };
   }
 

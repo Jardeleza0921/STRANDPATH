@@ -10,7 +10,7 @@ import {
   XIcon
 } from 'lucide-react';
 import { api, errorMessage, formatDate } from '../../lib/api';
-import { ProgrammeActivity, SubmissionDetail } from '../../types/api';
+import { ProgrammeActivity, StrandEvaluation, SubmissionDetail } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import {
   Alert,
@@ -144,6 +144,7 @@ export function ActivityPage() {
         status: string;
         checkScore: number | null;
         checkFeedback: string | null;
+        evaluation: StrandEvaluation | null;
       }>(`/program-activities/${id}/${mode}`, body);
       setSubmission(data.submission);
       setConfirming(false);
@@ -217,6 +218,10 @@ export function ActivityPage() {
             )}
           </Alert>
         </div>
+      )}
+
+      {submission?.evaluation && (needsRevision || status === 'completed') && (
+        <EvaluationPanel evaluation={submission.evaluation} />
       )}
 
       <Card className="mt-6 p-6">
@@ -435,5 +440,79 @@ export function ActivityPage() {
         </p>
       )}
     </div>
+  );
+}
+
+const CRITERION_STATUS: Record<string, string> = {
+  met: 'Found',
+  partial: 'Partly found',
+  missing: 'Not found yet'
+};
+
+/**
+ * Criteria-level result of the built-in evaluator. Deliberately labelled as
+ * text analysis, not AI, and never presented as a final grade.
+ */
+function EvaluationPanel({ evaluation }: { evaluation: StrandEvaluation }) {
+  return (
+    <Card className="mt-5 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">How your answer was read</h2>
+          <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+            Built-in text analysis checked your words against this activity’s draft criteria. It is not a grade.
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-[22px] font-semibold tabular-nums text-ink">
+            {evaluation.score}
+            <span className="text-[13px] font-normal text-muted"> / {evaluation.maxScore}</span>
+          </p>
+          <p className="text-[11px] text-faint">
+            {evaluation.percent}% · {Math.round(evaluation.confidence * 100)}% confidence
+          </p>
+        </div>
+      </div>
+
+      <ul className="mt-4 space-y-2">
+        {evaluation.criteria.map((criterion) => (
+          <li key={criterion.id} className="flex items-start gap-3 rounded-md border border-line px-3 py-2">
+            <span
+              aria-hidden
+              className={`mt-[6px] h-2 w-2 shrink-0 rounded-full ${
+                criterion.status === 'met' ? 'bg-brand' : criterion.status === 'partial' ? 'bg-warn' : 'bg-line'
+              }`}
+            />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-ink">{criterion.label}</p>
+              <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
+                <span className="font-medium">{CRITERION_STATUS[criterion.status]}.</span> {criterion.looksFor}
+              </p>
+            </div>
+            <span className="ml-auto shrink-0 text-[12px] tabular-nums text-muted">
+              {criterion.points}/{criterion.maxPoints}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {evaluation.improvements.length > 0 && (
+        <div className="mt-4 rounded-md bg-canvas px-4 py-3">
+          <h3 className="text-[12.5px] font-semibold text-ink">Next steps</h3>
+          <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-muted">
+            {evaluation.improvements.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {evaluation.reviewRequired && (
+        <p className="mt-3 text-[12px] leading-relaxed text-warn">
+          {evaluation.reviewReasons[0] ?? 'The automatic check is not certain about this work.'} Ask your teacher to go through
+          it with you.
+        </p>
+      )}
+    </Card>
   );
 }

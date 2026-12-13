@@ -1,4 +1,4 @@
-import type { ThemeName } from '../../types/api';
+import type { StrandEvaluation, ThemeName } from '../../types/api';
 
 export interface LocalUserRecord {
   id: number;
@@ -148,6 +148,8 @@ export interface LocalSubmissionRecord {
   reviewerId: number | null;
   reviewerName: string | null;
   feedback: string | null;
+  /** Criteria-level result from the built-in evaluator. Absent on older records. */
+  evaluation?: StrandEvaluation | null;
   createdAt: string;
   updatedAt: string;
 }

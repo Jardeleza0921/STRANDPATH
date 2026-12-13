@@ -316,6 +316,7 @@ function submissionSummary(record: LocalSubmissionRecord | null) {
     reviewedAt: record.reviewedAt,
     reviewerName: record.reviewerName,
     feedback: record.feedback,
+    evaluation: record.evaluation ?? null,
     updatedAt: record.updatedAt
   };
 }
@@ -972,10 +973,13 @@ function writeSubmission(
         answer,
         attachment: record.attachment,
         check: seed?.check ?? null,
-        responses
+        responses,
+        activity: seed ?? null,
+        strand: program.strandSlug
       });
       checkScore = evaluation.checkScore;
       checkFeedback = evaluation.feedback;
+      record.evaluation = evaluation.evaluation ?? null;
       record.status = evaluation.status;
       record.revision += 1;
       record.submittedAt = timestamp;
@@ -1014,7 +1018,8 @@ function writeSubmission(
       submission: submissionDetail(db, record),
       status: deriveActivityStatus(state.status, record),
       checkScore,
-      checkFeedback
+      checkFeedback,
+      evaluation: record.evaluation ?? null
     } as unknown;
   });
 }

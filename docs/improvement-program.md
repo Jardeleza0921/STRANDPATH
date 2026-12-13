@@ -28,13 +28,36 @@ Activity status is derived (`shared/program.js` → `deriveActivityStatus`):
 
 ## Automatic completion check
 
-`shared/evaluation.js` replaces the removed reviewer workflow. On submit, the server or browser-local backend runs the same check:
+`shared/evaluation.js` is the single evaluator. The server and the browser-local backend call the same function. It is built-in text analysis, not an AI model and not a machine-learning model: no API key, no external service, no training data, no network request.
+
+On submit:
 
 1. If the activity has a self-check, every question must be answered. A score below **60%** returns the work with the explanation for each missed question.
 2. The written response must be at least **40 characters**, or a file attachment must be present.
-3. When both pass, the submission is `approved` immediately and the returned feedback states exactly what was checked.
+3. The answer is read against the activity's own objectives, instructions, completion criteria and its draft rubric in `shared/strand-rubrics.js`.
+4. Work that shares almost no vocabulary with the activity, and meets none of its criteria, is returned with what the activity asks for. The work is kept; it is not marked wrong.
+5. Otherwise the submission is `approved` immediately.
 
-This is a completion check, not a grade. Returned work is never counted, and approved work cannot be edited or submitted again (HTTP 409).
+The result includes an **advisory score** (for example 7 of 10), a status per criterion (`met`, `partial`, `missing`), strengths, missing elements, next steps and a confidence value. The score is never a final grade, the criteria are marked `draft`, and no criterion can fail a student on its own.
+
+### How the text is read
+
+- Normalisation, tokenisation, stopword removal and light suffix stemming (`shared/text-analysis.js`).
+- Weighted term coverage: objectives weigh most, then completion criteria and the title, then instructions.
+- Per-criterion matching of the concepts listed in the rubric, with alternative words supplied per criterion.
+- Type-aware signals: numbers count as evidence, causal connectors (`because`, `therefore`) count as reasoning. These can lift a criterion to `partial`, never to `met` on their own.
+- A low-relevance cap: an answer that barely touches the activity cannot score above half the rubric.
+- Confidence falls with short text, missing evidence and low relevance. Below 0.6 the result is marked `reviewRequired` and the student is told to go through it with a teacher. There is no administrator review queue by design.
+
+### Honest limits
+
+- Word matching cannot judge meaning the way a language model can. A correct answer that uses none of the expected vocabulary can score low, and a fluent but vague answer can score mid-range.
+- An opinion with no source or observation may be returned rather than scored, because it shares little vocabulary with the rubric.
+- Attachments are recorded, never read. They can lift a criterion to `partial`, nothing more.
+- The rubrics are a draft derived from existing activity content. They need subject-teacher review before any use as a grade.
+- No agreement study against human scoring has been run. Do not describe the evaluator as validated.
+
+Returned work is never counted, and approved work cannot be edited or submitted again (HTTP 409).
 
 ## Progress calculation
 
@@ -54,7 +77,10 @@ Student (auth required, ownership enforced server-side):
 - `GET /api/program-activities/:id` → activity, own submission (with attachment), programme progress
 - `POST /api/program-activities/:id/start`
 - `POST /api/program-activities/:id/draft` `{ answer, attachment? }`
-- `POST /api/program-activities/:id/submit` `{ answer, attachment?, responses? }` → `approved` or `needs_revision` with feedback
+- `POST /api/program-activities/:id/submit` `{ answer, attachment?, responses? }` → `approved` or `needs_revision` with feedback and the criteria-level `evaluation`
+- `GET /api/program-activities/:id` returns the stored `evaluation` with the submission
+
+Every submission keeps its latest evaluation, and `activity_submission_events` keeps the history. The evaluator itself is deterministic: the same activity and answer always produce the same result.
 
 Attachments: PDF, PNG, JPEG, WebP or TXT, 2 MB maximum, stored as a data URL with the submission.
 
@@ -75,7 +101,7 @@ There is **no administrator submission route**. `/api/admin/submissions`, `/api/
 Server mode (`server/db.js`, schema version 4) adds:
 
 - `activities.strand_slug` (nullable; additive migration)
-- `activity_submissions` — one row per programme activity, unique on `program_activity_id`
+- `activity_submissions` — one row per programme activity, unique on `program_activity_id`; `evaluation_json` stores the latest criteria-level result (schema 5, additive)
 - `activity_submission_events` — append-only history (`draft_saved`, `submitted`, `approved`, `returned`)
 - `academic_records` — student-owned grades with a verification label
 - `feedback_entries` — rating and redacted text with **no** user id or email

@@ -317,6 +317,38 @@ export interface SubmissionAttachment {
   size: number;
 }
 
+/** Result of STRANDPATH's built-in activity evaluation. No model is involved. */
+export interface StrandEvaluation {
+  version: string;
+  method: string;
+  activitySlug: string;
+  activityTitle: string;
+  strand: string | null;
+  strandName: string | null;
+  criteria: {
+    id: string;
+    label: string;
+    status: 'met' | 'partial' | 'missing';
+    points: number;
+    maxPoints: number;
+    looksFor: string;
+    matched: string[];
+    required: boolean;
+    requirementMet: boolean;
+  }[];
+  score: number;
+  maxScore: number;
+  percent: number;
+  relevance: number;
+  confidence: number;
+  reviewRequired: boolean;
+  reviewReasons: string[];
+  strengths: string[];
+  missing: string[];
+  improvements: string[];
+  rubricStatus: string;
+}
+
 export interface SubmissionSummary {
   id: number;
   status: SubmissionStatus;
@@ -328,6 +360,8 @@ export interface SubmissionSummary {
   reviewerName: string | null;
   feedback: string | null;
   updatedAt: string;
+  /** Criteria-level result of the built-in evaluator, when one was recorded. */
+  evaluation?: StrandEvaluation | null;
 }
 
 export interface SubmissionDetail extends SubmissionSummary {

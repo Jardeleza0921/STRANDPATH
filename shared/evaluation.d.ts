@@ -1,9 +1,68 @@
 export const MIN_ANSWER_LENGTH: number;
 export const PASS_SCORE: number;
+export const CONFIDENCE_FLOOR: number;
+export const RELEVANCE_FLOOR: number;
+export const EVALUATION_VERSION: string;
+
+export interface EvaluatedCriterion {
+  id: string;
+  label: string;
+  status: 'met' | 'partial' | 'missing';
+  points: number;
+  maxPoints: number;
+  looksFor: string;
+  matched: string[];
+  required: boolean;
+  requirementMet: boolean;
+}
+
+export interface StrandEvaluationResult {
+  version: string;
+  method: string;
+  activitySlug: string;
+  activityTitle: string;
+  strand: string | null;
+  strandName: string | null;
+  criteria: EvaluatedCriterion[];
+  score: number;
+  maxScore: number;
+  percent: number;
+  relevance: number;
+  confidence: number;
+  reviewRequired: boolean;
+  reviewReasons: string[];
+  strengths: string[];
+  missing: string[];
+  improvements: string[];
+  rubricStatus: string;
+}
+
+export interface EvaluationActivity {
+  slug: string;
+  title: string;
+  type?: string;
+  targetCategory?: string;
+  strand?: string;
+  objectives?: string[];
+  instructions?: string;
+  completionCriteria?: string;
+}
+
+export function activityKeyTerms(activity: EvaluationActivity | null): { term: string; weight: number }[];
+
 export function evaluateSubmission(input: {
   answer?: string;
   attachment?: unknown;
   check?: { prompt: string; options: string[]; answer: number; explanation: string }[] | null;
   responses?: unknown[];
-}): { status: 'approved' | 'needs_revision'; checkScore: number | null; feedback: string; notes: string[] };
+  activity?: EvaluationActivity | null;
+  strand?: string | null;
+}): {
+  status: 'approved' | 'needs_revision';
+  checkScore: number | null;
+  feedback: string;
+  notes: string[];
+  evaluation: StrandEvaluationResult | null;
+};
+
 export function approvedCount(submissions: { status: string }[]): number;
