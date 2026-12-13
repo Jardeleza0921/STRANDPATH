@@ -43,9 +43,29 @@ function Block({ children }: { children: string }) {
 
 export function Methodology() {
   const [meta, setMeta] = useState<QuestionnaireMeta | null>(null);
+  const [active, setActive] = useState<string>(SECTIONS[0].id);
 
   useEffect(() => {
     api.get<QuestionnaireMeta>('/questionnaire/active').then(setMeta).catch(() => undefined);
+  }, []);
+
+  // Mark the section currently in view, so the contents dots show where the reader is.
+  useEffect(() => {
+    const nodes = SECTIONS.map((section) => document.getElementById(section.id)).filter(
+      (node): node is HTMLElement => Boolean(node)
+    );
+    if (nodes.length === 0) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (visible) setActive(visible.target.id);
+      },
+      { rootMargin: '-96px 0px -60% 0px', threshold: 0 }
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
   }, []);
 
   const dimensionCounts = new Map<string, number>();
@@ -87,15 +107,31 @@ export function Methodology() {
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">On this page</p>
           <nav aria-label="Methodology sections" className="mt-2 space-y-0.5">
-            {SECTIONS.map((section) => (
-              <a
-                key={section.id}
-                href={`#${section.id}`}
-                className="block rounded px-2 py-1.5 text-[12.5px] text-muted transition-colors hover:bg-brand-soft hover:text-brand-dark"
-              >
-                {section.label}
-              </a>
-            ))}
+            {SECTIONS.map((section) => {
+              const current = active === section.id;
+              return (
+                <a
+                  key={section.id}
+                  href={`#${section.id}`}
+                  aria-current={current ? 'true' : undefined}
+                  className={[
+                    'flex items-start gap-2 rounded px-2 py-1.5 text-[12.5px] transition-colors',
+                    current
+                      ? 'bg-brand-soft font-medium text-brand-dark'
+                      : 'text-muted hover:bg-brand-soft hover:text-brand-dark'
+                  ].join(' ')}
+                >
+                  <span
+                    aria-hidden
+                    className={[
+                      'mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full transition-colors',
+                      current ? 'bg-brand' : 'bg-line'
+                    ].join(' ')}
+                  />
+                  {section.label}
+                </a>
+              );
+            })}
           </nav>
           <div className="mt-5 rounded-md border border-line bg-surface2/40 p-3 text-[11.5px] leading-relaxed text-muted">
             <p className="font-semibold text-ink">Live configuration</p>

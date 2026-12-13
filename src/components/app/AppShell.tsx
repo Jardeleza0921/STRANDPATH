@@ -31,6 +31,7 @@ import { Logo } from '../ui/Logo';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
+import { PortalTopbar } from '../nav/PortalTopbar';
 import { SignOutDialog } from '../ui/SignOutDialog';
 import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
 
@@ -101,6 +102,21 @@ const groups: PortalNavGroup[] = [
     ]
   }
 ];
+
+/** The current page title for the topbar, from the same grouped routes. */
+function resolveTitle(pathname: string) {
+  if (/^\/app\/assessment\/\d+\/q\//.test(pathname)) return 'Assessment questions';
+  if (/^\/app\/assessment\/\d+\/review$/.test(pathname)) return 'Assessment review';
+  if (/^\/app\/results\/\d+$/.test(pathname)) return 'Assessment results';
+  if (pathname === '/app/strands/compare') return 'Compare strands';
+  if (/^\/app\/strands\/.+$/.test(pathname)) return 'Strand detail';
+  if (/^\/app\/program\/activities\/.+$/.test(pathname)) return 'Activity';
+  const match = groups
+    .flatMap((group) => group.items)
+    .filter((item) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`)))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  return match?.label ?? 'Overview';
+}
 
 export function AppShell() {
   const { pathname } = useLocation();
@@ -228,6 +244,21 @@ export function AppShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
+        <PortalTopbar
+          scope="Student workspace"
+          title={resolveTitle(pathname)}
+          helpHref="/app/support"
+          helpLabel="Get help"
+          name={user?.name ?? 'Student'}
+          subtitle="Student account"
+          profileHref="/app/profile"
+          links={[
+            { to: '/app/settings', label: 'Settings', icon: SettingsIcon },
+            { to: '/app/certificates', label: 'My certificates', icon: GraduationCapIcon }
+          ]}
+          onSignOut={() => setSignOutOpen(true)}
+        />
+
         <header className="sp-panel sticky top-0 z-50 flex h-14 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-3 sm:px-4 lg:hidden">
           <button
             ref={triggerRef}

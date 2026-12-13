@@ -20,6 +20,7 @@ import { Logo } from '../ui/Logo';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeSwitcher } from '../ui/ThemeSwitcher';
 import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
+import { PortalTopbar } from '../nav/PortalTopbar';
 import { SignOutDialog } from '../ui/SignOutDialog';
 import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
 
@@ -51,6 +52,15 @@ const groups: PortalNavGroup[] = [
     items: [{ to: '/admin/logs', label: 'Administrative log', icon: FileClockIcon }]
   }
 ];
+
+/** The current page title for the topbar, from the same grouped routes. */
+function resolveTitle(pathname: string) {
+  const match = groups
+    .flatMap((group) => group.items)
+    .filter((item) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`)))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  return match?.label ?? 'Overview';
+}
 
 /**
  * Administration shell. Rendered once per page, with exactly one mobile menu
@@ -177,6 +187,20 @@ export function AdminShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
+        <PortalTopbar
+          scope="Administration"
+          title={resolveTitle(pathname)}
+          helpHref="/admin/tickets"
+          helpLabel="Support inbox"
+          name={user?.name ?? 'Administrator'}
+          subtitle="Administrator"
+          profileHref="/admin/settings"
+          profileLabel="System settings"
+          profileIcon={SettingsIcon}
+          links={[{ to: '/admin/logs', label: 'Administrative log', icon: FileClockIcon }]}
+          onSignOut={() => setSignOutOpen(true)}
+        />
+
         <header className="sp-panel sticky top-0 z-50 flex h-14 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-3 sm:px-4 lg:hidden">
           <button
             ref={triggerRef}
