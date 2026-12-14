@@ -90,7 +90,21 @@ export function Assessment() {
     });
   };
 
-  const goNext = () => {
+  /**
+   * Move to the next question, but first flush the pending debounced save.
+   * Without this, a fast reader can reach the review screen before the last
+   * answers are written, and the review would show stale (empty) answers.
+   */
+  const goNext = async () => {
+    if (timer.current) clearTimeout(timer.current);
+    setSaveState('saving');
+    try {
+      await api.patch(`/assessments/${id}/answers`, { answers });
+      setSaveState('saved');
+    } catch {
+      setSaveState('error');
+      return;
+    }
     if (isLast) navigate(`/app/assessment/${id}/review`);
     else navigate(`/app/assessment/${id}/q/${position + 1}`);
   };
@@ -192,7 +206,7 @@ export function Assessment() {
           )}
           <div className="flex items-center gap-3">
             {selected.length === 0 && <span className="hidden text-[13px] text-faint sm:inline">Select an answer to continue</span>}
-            <Button onClick={goNext} disabled={selected.length === 0}>
+            <Button onClick={() => void goNext()} disabled={selected.length === 0}>
               {isLast ? 'Review answers' : 'Next'}
               <ArrowRightIcon className="h-4 w-4" aria-hidden />
             </Button>

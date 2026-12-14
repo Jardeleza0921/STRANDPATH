@@ -36,6 +36,7 @@ import {
 } from '../shared/certification.js';
 import { evaluateSubmission } from '../shared/evaluation.js';
 import { maskName, redactFeedback } from '../shared/privacy.js';
+import { notify, notifyAdmins } from './notify.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { createMailer } from './mailer.js';
@@ -244,6 +245,12 @@ function issueCertificate(db, user) {
     'Requirements met from the student’s own approved records.',
     stamp
   );
+  notify(db, user.id, {
+    kind: 'certificate',
+    title: 'Your certificate is available',
+    body: 'All requirements are met from your own approved records. Open My certificates to view and share it.',
+    href: '/app/certificates'
+  });
   return get(db, 'SELECT * FROM certificates WHERE id = ?', id);
 }
 
@@ -734,6 +741,13 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       redacted,
       now()
     );
+    // Staff see that new anonymous feedback arrived, never who wrote it.
+    notifyAdmins(db, {
+      kind: 'feedback',
+      title: 'New anonymous feedback',
+      body: `A ${rating}-star rating was submitted. Open the feedback list to read the redacted comment.`,
+      href: '/admin/feedback'
+    });
     return {
       status: 201,
       body: {
@@ -977,6 +991,16 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
           row.id
         );
       }
+    });
+
+    const top = result.ranked?.[0];
+    notify(db, user.id, {
+      kind: 'assessment',
+      title: row.type === 'post' ? 'Follow-up results are ready' : 'Your assessment results are ready',
+      body: top
+        ? `${top.code} is your closest match so far. Open your results to read the reasoning and compare strands.`
+        : 'Open your results to read the reasoning behind each strand match.',
+      href: `/app/results/${row.id}`
     });
 
     return { body: { assessment: assessmentPayload(db, assessmentRow(db, row.id, user.id)) } };
@@ -1259,6 +1283,14 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
         { id: null, role: 'system', name: 'Automatic completion check' },
         evaluation.feedback
       );
+      notify(db, user.id, {
+        kind: 'evaluation',
+        title: approved ? 'Your activity was approved' : 'Your activity needs another pass',
+        body: approved
+          ? 'The automatic completion check accepted your work. Open the activity to read the criterion-by-criterion reading.'
+          : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
+        href: `/app/program/activities/${row.id}`
+      });
     } else {
       addSubmissionEvent(submissionId, 'draft_saved', user, null);
       run(
@@ -1400,6 +1432,13 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
         );
       });
       return id;
+    });
+
+    notify(db, user.id, {
+      kind: 'program',
+      title: 'New learning activities are available',
+      body: `${chosenActivities.length} activities were added to your ${strand.code} preparation programme.`,
+      href: `/app/program`
     });
 
     return { status: 201, body: { program: programPayload(db, getProgram(db, programId, user.id)) } };
@@ -1592,6 +1631,12 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       return id;
     });
     const ticket = get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticketId);
+    notifyAdmins(db, {
+      kind: 'ticket',
+      title: 'New support request',
+      body: `A ${category} request needs attention in the support inbox.`,
+      href: '/admin/tickets'
+    });
     return { status: 201, body: { ticket: supportTicketPayload(db, ticket) } };
   }, { auth: true });
 
@@ -1711,7 +1756,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
           '/api/notifications',
           '/api/notifications/read'
         ]);
-        if (!allowedWhileForced.has(pathname)) {
+        if (!allowedWhileForced.has(pathname) && !pathname.startsWith('/api/notifications')) {
           throw new HttpError(403, 'Change your initial password before continuing.', {
             code: 'PASSWORD_CHANGE_REQUIRED'
           });

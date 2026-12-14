@@ -229,9 +229,12 @@ export interface LocalTicketRecord {
 export interface LocalNotificationRecord {
   id: number;
   userId: number;
+  kind?: string;
   title: string;
   body: string;
+  href?: string | null;
   readAt: string | null;
+  dismissedAt?: string | null;
   createdAt: string;
 }
 

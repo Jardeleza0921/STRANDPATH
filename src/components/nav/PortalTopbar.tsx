@@ -8,7 +8,8 @@ import {
   InboxIcon,
   LifeBuoyIcon,
   LogOutIcon,
-  UserIcon
+  UserIcon,
+  XIcon
 } from 'lucide-react';
 import { api, formatDate } from '../../lib/api';
 import type { NotificationItem } from '../../types/api';
@@ -117,6 +118,33 @@ export function PortalTopbar({
     }
   };
 
+  // Opening a notice marks that one record read; the unread count drops at once.
+  const openNotification = async (item: NotificationItem) => {
+    setBellOpen(false);
+    if (item.readAt) return;
+    setItems((current) =>
+      current.map((row) => (row.id === item.id ? { ...row, readAt: new Date().toISOString() } : row))
+    );
+    try {
+      await api.post(`/notifications/${item.id}/read`);
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  const dismissNotification = async (id: number) => {
+    const previous = items;
+    setItems((current) => current.filter((row) => row.id !== id));
+    try {
+      await api.post(`/notifications/${id}/dismiss`);
+    } catch {
+      setItems(previous);
+      setFailed(true);
+    }
+  };
+
+  const allNotificationsHref = pathname.startsWith('/admin') ? '/admin/notifications' : '/app/notifications';
+
   const panelClass =
     'absolute right-0 top-[calc(100%+10px)] overflow-hidden rounded-xl border border-line bg-surface shadow-pop sp-menu-in';
 
@@ -208,35 +236,72 @@ export function PortalTopbar({
 
                 {!loading && !failed && items.length > 0 && (
                   <ul className="divide-y divide-line/70">
-                    {items.slice(0, 8).map((item) => (
-                      <li
-                        key={item.id}
-                        className={`flex gap-2.5 px-3.5 py-3 ${item.readAt ? 'bg-surface' : 'bg-brand-soft/50'}`}
-                      >
-                        <span
-                          aria-hidden
-                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${item.readAt ? 'bg-line' : 'bg-brand'}`}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-[12.5px] font-medium leading-snug text-ink">
-                            {item.title}
-                            {!item.readAt && <span className="sr-only"> (unread)</span>}
-                          </p>
-                          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-muted">{item.body}</p>
-                          <p className="mt-1 text-[10.5px] text-faint">{formatDate(item.createdAt, true)}</p>
-                        </div>
-                      </li>
-                    ))}
+                    {items.slice(0, 8).map((item) => {
+                      const content = (
+                        <>
+                          <span
+                            aria-hidden
+                            className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${item.readAt ? 'bg-line' : 'bg-brand'}`}
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-[12.5px] font-medium leading-snug text-ink">
+                              {item.title}
+                              {!item.readAt && <span className="sr-only"> (unread)</span>}
+                            </span>
+                            <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-relaxed text-muted">
+                              {item.body}
+                            </span>
+                            <span className="mt-1 block text-[10.5px] text-faint">
+                              {formatDate(item.createdAt, true)}
+                            </span>
+                          </span>
+                        </>
+                      );
+                      return (
+                        <li
+                          key={item.id}
+                          className={`flex items-start gap-2 px-2 py-1.5 ${
+                            item.readAt ? 'bg-surface' : 'bg-brand-soft/50'
+                          }`}
+                        >
+                          {item.href ? (
+                            <Link
+                              to={item.href}
+                              onClick={() => void openNotification(item)}
+                              className="flex min-w-0 flex-1 gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-surface2/60"
+                            >
+                              {content}
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void openNotification(item)}
+                              className="flex min-w-0 flex-1 gap-2.5 rounded-md px-1.5 py-1.5 text-left hover:bg-surface2/60"
+                            >
+                              {content}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void dismissNotification(item.id)}
+                            aria-label={`Dismiss ${item.title}`}
+                            className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-faint hover:bg-surface2 hover:text-ink"
+                          >
+                            <XIcon className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
 
               <Link
-                to={pathname.startsWith('/admin') ? '/admin' : '/app'}
+                to={allNotificationsHref}
                 onClick={() => setBellOpen(false)}
                 className="block border-t border-line px-3.5 py-2.5 text-[11.5px] font-medium text-brand-dark hover:bg-brand-soft"
               >
-                Open your dashboard
+                View all notifications
               </Link>
             </div>
           )}

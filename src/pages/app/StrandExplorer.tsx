@@ -5,6 +5,8 @@ import { api, errorMessage } from '../../lib/api';
 import { AssessmentSummary, Strand } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import { Card, Chip, ErrorState, LoadingBlock, PageHeader, ScoreBar } from '../../components/ui/Primitives';
+import { Photo } from '../../components/ui/Photo';
+import { strandVisual } from '../../assets/images';
 
 export function StrandExplorer() {
   const [strands, setStrands] = useState<Strand[] | null>(null);
@@ -70,7 +72,15 @@ export function StrandExplorer() {
           const ranked = latest?.ranked.find((r) => r.slug === strand.slug);
           const selected = latest?.selectedStrand === strand.slug;
           return (
-            <Card key={strand.slug} className="flex flex-col p-5">
+            <Card key={strand.slug} className="flex flex-col overflow-hidden">
+              <Photo
+                src={strandVisual(strand.slug).src}
+                alt={strandVisual(strand.slug).alt}
+                decorative
+                className="aspect-[16/7] w-full"
+                imgClassName="h-full w-full object-cover"
+              />
+              <div className="flex flex-1 flex-col p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-[13px] font-semibold uppercase tracking-wide text-brand">{strand.code}</span>
@@ -100,9 +110,10 @@ export function StrandExplorer() {
                 to={`/app/strands/${strand.slug}`}
                 className="mt-auto inline-flex items-center gap-1.5 pt-4 text-[13px] font-medium text-brand hover:text-brand-dark"
               >
-                View strand details
+                View {strand.code} details
                 <ArrowRightIcon className="h-3.5 w-3.5" aria-hidden />
               </Link>
+              </div>
             </Card>
           );
         })}

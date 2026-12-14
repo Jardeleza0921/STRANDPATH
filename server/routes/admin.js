@@ -4,6 +4,7 @@ import { CATEGORY_KEYS, CATEGORIES } from '../../shared/content.js';
 import { labelFor } from '../../shared/engine.js';
 import { MIN_COHORT_SIZE, redactFeedback, suppressionNote } from '../../shared/privacy.js';
 import { DEFAULT_REQUIREMENTS, normalizeRequirements } from '../../shared/certification.js';
+import { notify } from '../notify.js';
 
 const ADMIN = { auth: true, roles: ['admin'] };
 const STAFF = { auth: true, roles: ['admin'] };
@@ -382,6 +383,19 @@ export function registerAdminRoutes(router, deps) {
     const certificates = Number(get(db, 'SELECT COUNT(*) AS n FROM certificates')?.n ?? 0);
     const activeCertificates = Number(get(db, 'SELECT COUNT(*) AS n FROM certificates WHERE revoked_at IS NULL')?.n ?? 0);
     const technical = all(db, 'SELECT outcome, COUNT(*) AS n, AVG(latency_ms) AS latency FROM system_technical_log GROUP BY outcome');
+    // Submissions per calendar month, newest six months that have records.
+    // Counts only; no student identifier leaves this query.
+    const timeline = all(
+      db,
+      `SELECT substr(submitted_at, 1, 7) AS month,
+              SUM(CASE WHEN type = 'pre' THEN 1 ELSE 0 END) AS pre,
+              SUM(CASE WHEN type = 'post' THEN 1 ELSE 0 END) AS post
+         FROM assessments
+        WHERE status = 'submitted' AND submitted_at IS NOT NULL
+        GROUP BY month ORDER BY month DESC LIMIT 6`
+    )
+      .map((row) => ({ month: row.month, pre: Number(row.pre), post: Number(row.post) }))
+      .reverse();
 
     return {
       body: {
@@ -397,6 +411,7 @@ export function registerAdminRoutes(router, deps) {
         categoryAverages,
         postComparison,
         engagement: { assessed, reassessed, withProgram, activePractice },
+        timeline,
         activeUsers,
         schools: { total: schoolRows.length, rows: schoolRows },
         gradeEngagement,
@@ -1073,6 +1088,14 @@ export function registerAdminRoutes(router, deps) {
     values.push(ticket.id);
     run(db, `UPDATE support_tickets SET ${fields.join(', ')} WHERE id = ?`, ...values);
     audit(db, user.id, 'ticket.update', `ticket:${ticket.id}`, { fields: Object.keys(body) });
+    if (body.status !== undefined) {
+      notify(db, ticket.user_id, {
+        kind: 'ticket',
+        title: 'Your support request was updated',
+        body: `The status of your request changed to ${String(body.status).replace('_', ' ')}.`,
+        href: '/app/support/requests'
+      });
+    }
     return { body: { ticket: anonymousTicketPayload(get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticket.id)) } };
   }, STAFF);
 
@@ -1091,6 +1114,12 @@ export function registerAdminRoutes(router, deps) {
     );
     run(db, "UPDATE support_tickets SET status = CASE WHEN status = 'open' THEN 'in_review' ELSE status END, updated_at = ? WHERE id = ?", now(), ticket.id);
     audit(db, user.id, 'ticket.reply', `ticket:${ticket.id}`);
+    notify(db, ticket.user_id, {
+      kind: 'ticket',
+      title: 'Support replied to your request',
+      body: 'A reply is waiting in your support requests.',
+      href: '/app/support/requests'
+    });
     return { body: { ticket: anonymousTicketPayload(get(db, 'SELECT * FROM support_tickets WHERE id = ?', ticket.id)) } };
   }, STAFF);
 

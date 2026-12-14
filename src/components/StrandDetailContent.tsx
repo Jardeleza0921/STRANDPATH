@@ -3,6 +3,8 @@ import { ArrowRightIcon, CheckIcon } from 'lucide-react';
 import { Strand } from '../types';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
+import { Photo } from './ui/Photo';
+import { strandVisual } from '../assets/images';
 
 interface Props {
   strand: Strand;
@@ -30,9 +32,30 @@ function List({ title, items, marker }: {title: string;items: string[];marker?: 
 }
 
 export function StrandDetailContent({ strand, pathwayHref }: Props) {
+  const visual = strandVisual(strand.slug);
   return (
     <div>
-      <header className="border-b border-line pb-10">
+      <figure className="relative overflow-hidden rounded-xl border border-line">
+        <Photo
+          src={visual.src}
+          alt={visual.alt}
+          loading="eager"
+          className="aspect-[21/9] w-full"
+          imgClassName="h-full w-full object-cover"
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/30 to-transparent"
+        />
+        <figcaption className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 p-5 sm:p-6">
+          <Badge tone="brand">{strand.code}</Badge>
+          <span className="text-[12px] font-medium text-white/85">
+            {strand.name} · {strand.track} track
+          </span>
+        </figcaption>
+      </figure>
+
+      <header className="mt-8 border-b border-line pb-10">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="brand">{strand.code}</Badge>
           <Badge>{strand.track} track</Badge>

@@ -429,6 +429,43 @@ function certificatePayload(row: LocalCertificateRecord): Certificate {
   };
 }
 
+/**
+ * Write a notification only when a real event happens. A second unread record
+ * for the same kind and destination is skipped, so a double action cannot
+ * produce duplicate notices.
+ */
+function notifyLocal(
+  db: LocalDatabase,
+  userId: number,
+  payload: { kind: string; title: string; body: string; href?: string | null }
+): void {
+  const href = payload.href ?? null;
+  const duplicate = db.notifications.some(
+    (row) =>
+      row.userId === userId &&
+      row.kind === payload.kind &&
+      (row.href ?? null) === href &&
+      !row.readAt &&
+      !row.dismissedAt
+  );
+  if (duplicate) return;
+  db.notifications.push({
+    id: nextId(db),
+    userId,
+    kind: payload.kind,
+    title: payload.title,
+    body: payload.body,
+    href,
+    readAt: null,
+    dismissedAt: null,
+    createdAt: now()
+  });
+}
+
+function notifyLocalAdmins(db: LocalDatabase, payload: { kind: string; title: string; body: string; href?: string | null }): void {
+  db.users.filter((row) => row.role === 'admin').forEach((admin) => notifyLocal(db, admin.id, payload));
+}
+
 /** Called inside updateDb once every configured requirement is met. */
 function issueCertificate(db: LocalDatabase, user: LocalUserRecord): void {
   const active = db.certificates.find((row) => row.userId === user.id && !row.revokedAt);
@@ -447,6 +484,12 @@ function issueCertificate(db: LocalDatabase, user: LocalUserRecord): void {
     issuedAt: now(),
     revokedAt: null,
     revokeReason: null
+  });
+  notifyLocal(db, user.id, {
+    kind: 'certificate',
+    title: 'Your certificate is available',
+    body: 'All requirements are met from your own approved records. Open My certificates to view it.',
+    href: '/app/certificates'
   });
 }
 
@@ -691,13 +734,11 @@ function submitAssessment(user: LocalUserRecord, id: number, body: Record<string
     if (record.type === 'post' && !record.baselineAssessmentId) {
       record.baselineAssessmentId = latestSubmitted(db, user.id, 'pre')?.id ?? null;
     }
-    db.notifications.push({
-      id: nextId(db),
-      userId: user.id,
-      title: record.type === 'post' ? 'Follow-up assessment recorded' : 'Assessment recorded',
-      body: 'Your results are ready. Open Your Suggested Strands to read the explanations.',
-      readAt: null,
-      createdAt: now()
+    notifyLocal(db, user.id, {
+      kind: 'assessment',
+      title: record.type === 'post' ? 'Follow-up results are ready' : 'Your assessment results are ready',
+      body: 'Open your results to read the reasoning behind each strand match.',
+      href: `/app/results/${record.id}`
     });
     return { assessment: assessmentPayload(db, record) };
   });
@@ -855,6 +896,12 @@ function generateProgram(user: LocalUserRecord, body: Record<string, unknown>): 
       }))
     };
     db.programs.push(program);
+    notifyLocal(db, user.id, {
+      kind: 'program',
+      title: 'New learning activities are available',
+      body: `${chosen.length} activities were added to your ${strand.code} preparation programme.`,
+      href: '/app/program'
+    });
     return { program: programPayload(db, program) };
   });
 }
@@ -1006,6 +1053,16 @@ function writeSubmission(
         { role: 'system', name: 'Automatic completion check' },
         evaluation.feedback
       );
+      notifyLocal(db, user.id, {
+        kind: 'evaluation',
+        title:
+          evaluation.status === 'approved' ? 'Your activity was approved' : 'Your activity needs another pass',
+        body:
+          evaluation.status === 'approved'
+            ? 'The automatic completion check accepted your work. Open the activity to read the criterion-by-criterion reading.'
+            : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
+        href: `/app/program/activities/${state.id}`
+      });
     } else {
       recordEvent(db, record, 'draft_saved', user, null);
       if (state.status === 'not_started') {
@@ -1367,6 +1424,21 @@ function adminAnalytics(db: LocalDatabase): unknown {
       withProgram,
       activePractice
     },
+    // Submissions per calendar month, oldest first: counts only.
+    timeline: (() => {
+      const months = new Map<string, { pre: number; post: number }>();
+      for (const row of submitted) {
+        if (!row.submittedAt) continue;
+        const month = row.submittedAt.slice(0, 7);
+        const entry = months.get(month) ?? { pre: 0, post: 0 };
+        entry[row.type] += 1;
+        months.set(month, entry);
+      }
+      return [...months.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .slice(-6)
+        .map(([month, counts]) => ({ month, ...counts }));
+    })(),
     activeUsers: {
       daily: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= today - 86400000).length,
       weekly: students.filter((student) => student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= today - 7 * 86400000).length,
@@ -1774,28 +1846,59 @@ function readDbRoute<T>(
 
   if (route === 'GET /notifications') {
     const user = requireUser(db);
-    return {
-      notifications: db.notifications
-        .filter((row) => row.userId === user.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((row): NotificationItem => ({
-          id: row.id,
-          title: row.title,
-          body: row.body,
-          readAt: row.readAt,
-          createdAt: row.createdAt
-        }))
-    } as T;
+    const rows = db.notifications
+      .filter((row) => row.userId === user.id && !row.dismissedAt)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((row): NotificationItem => ({
+        id: row.id,
+        kind: row.kind ?? 'general',
+        title: row.title,
+        body: row.body,
+        href: row.href ?? null,
+        readAt: row.readAt,
+        createdAt: row.createdAt
+      }));
+    return { notifications: rows, unread: rows.filter((row) => !row.readAt).length } as T;
   }
 
   if (route === 'POST /notifications/read') {
     const user = requireUser(db);
     return updateDb((current) => {
       current.notifications
-        .filter((row) => row.userId === user.id && !row.readAt)
+        .filter((row) => row.userId === user.id && !row.readAt && !row.dismissedAt)
         .forEach((row) => {
           row.readAt = now();
         });
+      return { ok: true } as T;
+    });
+  }
+
+  if (route === 'POST /notifications/dismiss-read') {
+    const user = requireUser(db);
+    return updateDb((current) => {
+      current.notifications
+        .filter((row) => row.userId === user.id && row.readAt && !row.dismissedAt)
+        .forEach((row) => {
+          row.dismissedAt = now();
+        });
+      return { ok: true } as T;
+    });
+  }
+
+  const notificationMatch = pathname.match(/^\/notifications\/(\d+)\/(read|dismiss)$/);
+  if (notificationMatch && method === 'POST') {
+    const user = requireUser(db);
+    const id = Number(notificationMatch[1]);
+    const action = notificationMatch[2];
+    return updateDb((current) => {
+      const row = current.notifications.find((item) => item.id === id && item.userId === user.id);
+      if (!row) throw new ApiError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found');
+      if (action === 'read') {
+        row.readAt = row.readAt ?? now();
+      } else {
+        row.readAt = row.readAt ?? now();
+        row.dismissedAt = now();
+      }
       return { ok: true } as T;
     });
   }
@@ -1946,6 +2049,12 @@ function readDbRoute<T>(
         message: redacted,
         redactedMessage: redacted,
         createdAt: now()
+      });
+      notifyLocalAdmins(current, {
+        kind: 'feedback',
+        title: 'New anonymous feedback',
+        body: `A ${rating}-star rating was submitted. The comment is stored without an account.`,
+        href: '/admin/feedback'
       });
       return {
         ok: true,
@@ -2252,6 +2361,12 @@ function readDbRoute<T>(
         messages: [{ id: nextId(current), authorRole: 'student', authorName: user.name, body: message, createdAt: now() }]
       };
       current.tickets.push(ticket);
+      notifyLocalAdmins(current, {
+        kind: 'ticket',
+        title: 'New support request',
+        body: `A ${category} request needs attention in the support inbox.`,
+        href: '/admin/tickets'
+      });
       return { ticket: ticketPayload(ticket) } as T;
     });
   }

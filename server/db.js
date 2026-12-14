@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -347,9 +347,12 @@ CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpos
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT,
   title TEXT NOT NULL,
   body TEXT NOT NULL,
+  href TEXT,
   read_at TEXT,
+  dismissed_at TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
@@ -382,7 +385,10 @@ export function migrate(db) {
     ['questionnaires', 'change_notes', 'TEXT'],
     ['activities', 'strand_slug', 'TEXT'],
     ['questionnaires', 'grade_level', 'TEXT'],
-    ['activity_submissions', 'evaluation_json', 'TEXT']
+    ['activity_submissions', 'evaluation_json', 'TEXT'],
+    ['notifications', 'kind', 'TEXT'],
+    ['notifications', 'href', 'TEXT'],
+    ['notifications', 'dismissed_at', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();

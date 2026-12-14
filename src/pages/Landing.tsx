@@ -1,7 +1,15 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowRightIcon, ClipboardListIcon, CompassIcon, SparklesIcon, TrendingUpIcon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { PathPreview } from '../components/site/PathPreview';
+import { Photo } from '../components/ui/Photo';
+import { heroImage, learningImage, strandVisuals } from '../assets/images';
+import { strands } from '../data/strands';
+
+// The seven strands the assessment engine ranks. TVL is a track, and ICT is the
+// TVL specialisation that STRANDPATH models as its own strand.
+const exploreStrands = strands.filter((strand) => strand.slug in strandVisuals);
 
 const capabilities = [
   {
@@ -30,8 +38,20 @@ export function Landing() {
   return (
     <div className="mx-auto max-w-content px-4 pb-14 sm:px-6 lg:px-8">
       {/* Hero */}
-      <section className="sp-hero mt-6 p-6 sm:p-10 lg:p-12">
-        <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
+      <section className="sp-hero relative mt-6 overflow-hidden p-6 sm:p-10 lg:p-12">
+        <Photo
+          src={heroImage.src}
+          alt={heroImage.alt}
+          decorative
+          loading="eager"
+          className="absolute inset-0 h-full w-full"
+          imgClassName="h-full w-full object-cover opacity-25"
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-ink/85 via-ink/70 to-ink/40"
+        />
+        <div className="relative grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11.5px] font-medium text-panel-ink">
               <SparklesIcon className="h-3.5 w-3.5" aria-hidden />
@@ -45,9 +65,9 @@ export function Landing() {
             </h1>
 
             <p className="mt-5 max-w-xl text-[16px] leading-relaxed text-panel-muted sm:text-[17px]">
-              STRANDPATH is a student guidance system. It helps Senior High School students understand their strengths,
-              interests, and skills, then connects that picture to the strands and educational pathways worth
-              exploring.
+              STRANDPATH is a student guidance system for Grades 6 to 9. It helps you understand your strengths,
+              interests and skills now, then connects that picture to the Senior High School strands and educational
+              pathways worth exploring.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -74,6 +94,11 @@ export function Landing() {
       {/* About */}
       <section className="mt-6 grid gap-8 lg:mt-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-12">
         <div>
+          <Photo
+            src={learningImage.src}
+            alt={learningImage.alt}
+            className="mb-6 aspect-[4/3] w-full rounded-xl border border-line"
+          />
           <p className="sp-eyebrow">About STRANDPATH</p>
           <h2 className="mt-2.5 text-[27px] font-semibold leading-[1.15] tracking-[-0.03em] text-ink sm:text-[32px]">
             A clearer picture before a big decision.
@@ -122,6 +147,53 @@ export function Landing() {
             </article>
           ))}
         </div>
+      </section>
+
+      {/* Explore strands */}
+      <section className="mt-10 lg:mt-14" aria-labelledby="landing-strands">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <p className="sp-eyebrow">Explore strands</p>
+            <h2 id="landing-strands" className="mt-2.5 text-[27px] font-semibold leading-[1.15] tracking-[-0.03em] text-ink sm:text-[32px]">
+              Seven strands, seven different directions.
+            </h2>
+            <p className="mt-3 text-[14.5px] leading-relaxed text-muted">
+              Open a strand to see the subjects it covers, the skills it uses and where it can lead. Your school may
+              not offer every strand.
+            </p>
+          </div>
+          <Button to="/strands" variant="secondary" size="sm">
+            See all strands
+            <ArrowRightIcon className="h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+
+        <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {exploreStrands.map((strand) => {
+            const visual = strandVisuals[strand.slug] ?? learningImage;
+            return (
+              <li key={strand.slug}>
+                <Link
+                  to={`/strands/${strand.slug}`}
+                  className="sp-card sp-card-interactive group flex h-full flex-col overflow-hidden"
+                >
+                  <Photo
+                    src={visual.src}
+                    alt={visual.alt}
+                    decorative
+                    className="aspect-[4/3] w-full"
+                    imgClassName="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                  />
+                  <div className="flex flex-1 flex-col p-4">
+                    <span className="text-[11.5px] font-semibold uppercase tracking-wide text-brand">{strand.code}</span>
+                    <span className="mt-1 text-[14.5px] font-semibold leading-snug text-ink">{strand.name}</span>
+                    <span className="mt-1.5 text-[12.5px] leading-relaxed text-muted">{strand.tagline}</span>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       {/* Our purpose */}

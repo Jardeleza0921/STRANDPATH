@@ -3,7 +3,15 @@ import { ShieldCheckIcon } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { Alert, Card, ErrorState, LoadingBlock, PageHeader, Stat } from '../../components/ui/Primitives';
 import { CircularProgress } from '../../components/ui/CircularProgress';
-import { BarList, ChartEmpty, ComparisonBars, DonutChart } from '../../components/ui/Charts';
+import { BarList, ChartEmpty, ComparisonBars, DonutChart, TrendChart } from '../../components/ui/Charts';
+
+/** "2026-03" becomes "Mar 2026" for the axis label. */
+function monthLabel(month: string) {
+  const [year, index] = month.split('-');
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const name = names[Number(index) - 1];
+  return name ? `${name} ${year.slice(2)}` : month;
+}
 
 interface Analytics {
   students: number;
@@ -18,6 +26,7 @@ interface Analytics {
   categoryAverages?: { key: string; label: string; percent: number }[];
   postComparison?: { key: string; label: string; before: number; after: number; delta: number }[];
   engagement?: { assessed: number; reassessed: number; withProgram: number; activePractice: number };
+  timeline?: { month: string; pre: number; post: number }[];
   activeUsers?: { daily: number; weekly: number; monthly: number };
   schools?: { total: number; rows: { school: string; students: number | null; assessments: number | null }[] };
   gradeEngagement?: { gradeLevel: string; students: number | null; assessed: number | null }[];
@@ -90,6 +99,33 @@ export function AdminAnalytics() {
             caption={`${data.programs.find((row) => row.status === 'completed')?.n ?? 0} of ${programmeTotal} programmes`}
           />
         </div>
+      </Card>
+
+      <Card className="mt-6 p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[15px] font-semibold text-ink">Submissions over time</h2>
+          <p className="text-[11.5px] text-muted">Counts of submitted assessments per month. Months without records are not drawn.</p>
+        </div>
+        {(data.timeline?.length ?? 0) >= 2 ? (
+          <TrendChart
+            series={[
+              { key: 'pre', label: 'Pre-assessment', tone: 'brand' },
+              { key: 'post', label: 'Follow-up', tone: 'success' }
+            ]}
+            points={(data.timeline ?? []).map((row) => ({
+              label: monthLabel(row.month),
+              values: { pre: row.pre, post: row.post }
+            }))}
+            max={Math.max(1, ...(data.timeline ?? []).map((row) => Math.max(row.pre, row.post)))}
+            unit="submissions"
+            height={220}
+          />
+        ) : (
+          <ChartEmpty>
+            Two recorded months are needed to draw this trend. The chart stays empty until the second month has
+            submissions.
+          </ChartEmpty>
+        )}
       </Card>
 
       <div className="mt-6 grid gap-5 md:grid-cols-2">

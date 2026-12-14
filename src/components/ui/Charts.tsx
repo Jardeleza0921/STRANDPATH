@@ -266,22 +266,29 @@ export interface TrendPoint {
 export function TrendChart({
   series,
   points,
-  height = 230
+  height = 230,
+  max = 100,
+  unit = ''
 }: {
   series: TrendSeries[];
   points: TrendPoint[];
   height?: number;
+  /** Upper bound of the vertical axis. Counts are plotted with their own ceiling. */
+  max?: number;
+  unit?: string;
 }) {
   if (points.length < 2) {
-    return <ChartEmpty>Two or more recorded assessments are needed to draw a trend.</ChartEmpty>;
+    return <ChartEmpty>Two or more recorded points are needed to draw a trend.</ChartEmpty>;
   }
 
+  const ceiling = Math.max(1, max);
   const width = 660;
   const pad = { top: 14, right: 18, bottom: 30, left: 36 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
   const xAt = (index: number) => pad.left + (index / (points.length - 1)) * innerW;
-  const yAt = (value: number) => pad.top + innerH - (Math.max(0, Math.min(100, value)) / 100) * innerH;
+  const yAt = (value: number) => pad.top + innerH - (Math.max(0, Math.min(ceiling, value)) / ceiling) * innerH;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => Math.round(ceiling * fraction * 10) / 10);
 
   return (
     <div className="mt-4">
@@ -289,9 +296,9 @@ export function TrendChart({
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full"
         role="img"
-        aria-label={`Trend across ${points.length} recorded assessments`}
+        aria-label={`Trend across ${points.length} recorded periods${unit ? `, in ${unit}` : ''}`}
       >
-        {[0, 25, 50, 75, 100].map((tick) => (
+        {[...new Set(ticks)].map((tick) => (
           <g key={tick}>
             <line
               x1={pad.left}

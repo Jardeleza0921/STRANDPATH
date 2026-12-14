@@ -56,6 +56,7 @@ import { AcademicGrowth } from './pages/app/AcademicGrowth';
 import { Achievements } from './pages/app/Achievements';
 import { Certificates } from './pages/app/Certificates';
 import { Feedback } from './pages/app/Feedback';
+import { Notifications } from './pages/app/Notifications';
 import { VerifyCertificate } from './pages/site/VerifyCertificate';
 
 import { AdminOverview } from './pages/admin/AdminOverview';
@@ -148,6 +149,7 @@ export function App() {
               <Route path="achievements" element={<Achievements />} />
               <Route path="certificates" element={<Certificates />} />
               <Route path="feedback" element={<Feedback />} />
+              <Route path="notifications" element={<Notifications />} />
             </Route>
 
             {<Route
@@ -168,6 +170,7 @@ export function App() {
               <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />
+              <Route path="notifications" element={<Notifications audience="admin" />} />
             </Route>}
 
             <Route path="/landing" element={<Navigate to="/" replace />} />

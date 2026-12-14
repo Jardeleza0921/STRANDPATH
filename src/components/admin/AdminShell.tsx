@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
   ActivityIcon,
+  BellIcon,
   ArrowLeftIcon,
   BarChart3Icon,
   BuildingIcon,
@@ -23,6 +24,7 @@ import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
 import { PortalTopbar } from '../nav/PortalTopbar';
 import { SignOutDialog } from '../ui/SignOutDialog';
 import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
+import { NotificationsButton } from '../nav/NotificationsButton';
 
 const groups: PortalNavGroup[] = [
   {
@@ -34,7 +36,8 @@ const groups: PortalNavGroup[] = [
       { to: '/admin/schools', label: 'School adoption', icon: BuildingIcon },
       { to: '/admin/feedback', label: 'Anonymous feedback', icon: MessageSquareIcon },
       { to: '/admin/questionnaire', label: 'Questionnaires', icon: ClipboardListIcon },
-      { to: '/admin/tickets', label: 'Support inbox', icon: LifeBuoyIcon }
+      { to: '/admin/tickets', label: 'Support inbox', icon: LifeBuoyIcon },
+      { to: '/admin/notifications', label: 'Notifications', icon: BellIcon }
     ]
   },
   {
@@ -216,14 +219,17 @@ export function AdminShell() {
           <Link to="/admin" aria-label="STRANDPATH administration" onClick={close} className="min-w-0">
             <Logo size={24} inverted />
           </Link>
-          <Link
-            to="/admin/settings"
-            onClick={close}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
-            aria-label="Administrator settings"
-          >
-            {user?.name?.slice(0, 2).toUpperCase() ?? 'AD'}
-          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <NotificationsButton to="/admin/notifications" />
+            <Link
+              to="/admin/settings"
+              onClick={close}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
+              aria-label="Administrator settings"
+            >
+              {user?.name?.slice(0, 2).toUpperCase() ?? 'AD'}
+            </Link>
+          </div>
         </header>
 
         <main className="min-w-0 flex-1">

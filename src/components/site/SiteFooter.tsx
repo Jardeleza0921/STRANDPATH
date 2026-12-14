@@ -30,7 +30,7 @@ export function SiteFooter() {
           <div className="max-w-sm">
             <Logo />
             <p className="mt-3.5 text-[13px] leading-relaxed text-muted">
-              A student guidance system for Senior High School: self-assessment, strand guidance, and the pathways
+              A guidance system for Grades 6 to 9 exploring Senior High School: self-assessment, strand guidance, and the pathways
               that follow.
             </p>
             <p className="mt-3.5 text-[11.5px] font-medium text-brand-dark">Guidance, not decisions.</p>
@@ -55,7 +55,7 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-8 flex flex-col gap-2 border-t border-line pt-5 text-[12px] text-faint md:flex-row md:items-center md:justify-between">
-          <p>© 2026 STRANDPATH. Student guidance for Senior High School.</p>
+          <p>© 2026 STRANDPATH. Guidance for Grades 6 to 9 students and their families.</p>
           <p>Recommendations guide students; they do not decide for them.</p>
         </div>
       </div>

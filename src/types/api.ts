@@ -34,8 +34,11 @@ export interface Profile {
 
 export interface NotificationItem {
   id: number;
+  kind?: string;
   title: string;
   body: string;
+  /** In-app route for the related record, when the event has one. */
+  href?: string | null;
   readAt: string | null;
   createdAt: string;
 }

@@ -87,21 +87,69 @@ export function registerAuthRoutes(router, { db, mailer, limit, publicUser, getP
     headers: privateNoStore
   }));
 
-  router.get('/api/notifications', async ({ user }) => ({
-    body: {
-      notifications: all(
-        db,
-        'SELECT id, title, body, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 30',
-        user.id
-      ).map((n) => ({ id: Number(n.id), title: n.title, body: n.body, readAt: n.read_at, createdAt: n.created_at })),
-      unread: Number(
-        get(db, 'SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', user.id)?.n ?? 0
-      )
-    }
-  }), { auth: true });
+  // Only the signed-in account's own rows are ever selected or changed.
+  const notificationPayload = (n) => ({
+    id: Number(n.id),
+    kind: n.kind ?? 'general',
+    title: n.title,
+    body: n.body,
+    href: n.href ?? null,
+    readAt: n.read_at ?? null,
+    createdAt: n.created_at
+  });
+
+  router.get('/api/notifications', async ({ user }) => {
+    const rows = all(
+      db,
+      `SELECT id, kind, title, body, href, read_at, created_at FROM notifications
+        WHERE user_id = ? AND dismissed_at IS NULL ORDER BY id DESC LIMIT 50`,
+      user.id
+    );
+    return {
+      body: {
+        notifications: rows.map(notificationPayload),
+        unread: Number(
+          get(
+            db,
+            'SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL AND dismissed_at IS NULL',
+            user.id
+          )?.n ?? 0
+        )
+      }
+    };
+  }, { auth: true });
 
   router.post('/api/notifications/read', async ({ user }) => {
-    run(db, 'UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', now(), user.id);
+    run(
+      db,
+      'UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND dismissed_at IS NULL',
+      now(),
+      user.id
+    );
+    return { body: { ok: true } };
+  }, { auth: true });
+
+  router.post('/api/notifications/:id/read', async ({ user, params }) => {
+    const row = get(db, 'SELECT id FROM notifications WHERE id = ? AND user_id = ?', Number(params.id), user.id);
+    if (!row) throw new HttpError(404, 'Notification not found');
+    run(db, 'UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ?', now(), row.id);
+    return { body: { ok: true } };
+  }, { auth: true });
+
+  router.post('/api/notifications/:id/dismiss', async ({ user, params }) => {
+    const row = get(db, 'SELECT id FROM notifications WHERE id = ? AND user_id = ?', Number(params.id), user.id);
+    if (!row) throw new HttpError(404, 'Notification not found');
+    run(db, 'UPDATE notifications SET dismissed_at = ?, read_at = COALESCE(read_at, ?) WHERE id = ?', now(), now(), row.id);
+    return { body: { ok: true } };
+  }, { auth: true });
+
+  router.post('/api/notifications/dismiss-read', async ({ user }) => {
+    run(
+      db,
+      'UPDATE notifications SET dismissed_at = ? WHERE user_id = ? AND read_at IS NOT NULL AND dismissed_at IS NULL',
+      now(),
+      user.id
+    );
     return { body: { ok: true } };
   }, { auth: true });
 

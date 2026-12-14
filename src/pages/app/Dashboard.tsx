@@ -28,6 +28,7 @@ import {
   Chip
 } from '../../components/ui/Primitives';
 import { CircularProgress } from '../../components/ui/CircularProgress';
+import { BarList, DonutChart } from '../../components/ui/Charts';
 
 export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -357,6 +358,70 @@ export function Dashboard() {
           </Link>
         </Card>
       </div>
+
+      {latest && (
+        <section className="mt-6 grid gap-4 lg:grid-cols-2" aria-label="Progress charts">
+          <Card className="p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-ink">Activity progress</h2>
+              <Link to="/app/program" className="text-[11.5px] font-medium text-brand hover:underline">
+                Open programme
+              </Link>
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
+              Counts of the activities in your current programme. Nothing is estimated.
+            </p>
+            {data.program && data.program.progress.hasActivities ? (
+              <DonutChart
+                data={[
+                  { label: 'Completed', value: data.program.progress.completed, tone: 'success' as const },
+                  { label: 'In progress', value: data.program.progress.inProgress, tone: 'brand' as const },
+                  {
+                    label: 'Needs revision',
+                    value: data.program.progress.needsRevision,
+                    tone: 'warn' as const
+                  },
+                  {
+                    label: 'Not started',
+                    value: Math.max(
+                      0,
+                      data.program.progress.total -
+                        data.program.progress.completed -
+                        data.program.progress.inProgress -
+                        data.program.progress.needsRevision
+                    ),
+                    tone: 'muted' as const
+                  }
+                ]}
+                centerLabel="activities"
+                centerValue={data.program.progress.total}
+                size={160}
+              />
+            ) : (
+              <p className="mt-4 rounded-lg border border-dashed border-line bg-surface2/30 px-4 py-6 text-center text-[12.5px] leading-relaxed text-muted">
+                No activities are assigned yet. Generate a programme from your results to start this chart.
+              </p>
+            )}
+          </Card>
+
+          <Card className="p-5 sm:p-6">
+            <h2 className="text-[15px] font-semibold text-ink">Alignment across all seven strands</h2>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
+              Your latest assessment scores, out of 100. A high score describes a closer match with your answers,
+              not a measure of ability.
+            </p>
+            <BarList
+              data={latest.ranked.map((strand) => ({
+                label: `${strand.code}`,
+                value: Math.round(strand.score * 10) / 10,
+                tone: strand.rank === 1 ? ('brand' as const) : ('muted' as const)
+              }))}
+              max={100}
+              unit="of 100"
+            />
+          </Card>
+        </section>
+      )}
 
       <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
         <Card className="p-6">

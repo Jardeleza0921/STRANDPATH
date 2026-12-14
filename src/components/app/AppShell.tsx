@@ -18,6 +18,7 @@ import {
   MenuIcon,
   MessageCircleIcon,
   RefreshCwIcon,
+  BellIcon,
   RouteIcon,
   ScaleIcon,
   SettingsIcon,
@@ -34,6 +35,7 @@ import { PortalNav, type PortalNavGroup } from '../nav/PortalNav';
 import { PortalTopbar } from '../nav/PortalTopbar';
 import { SignOutDialog } from '../ui/SignOutDialog';
 import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
+import { NotificationsButton } from '../nav/NotificationsButton';
 
 // Grouped so the sidebar never becomes a flat list of twelve unrelated links.
 // Every entry is an existing route; nothing was renamed into a new behaviour.
@@ -98,7 +100,8 @@ const groups: PortalNavGroup[] = [
     label: 'My account',
     items: [
       { to: '/app/profile', label: 'My profile', icon: UserIcon },
-      { to: '/app/settings', label: 'Settings', icon: SettingsIcon }
+      { to: '/app/settings', label: 'Settings', icon: SettingsIcon },
+      { to: '/app/notifications', label: 'Notifications', icon: BellIcon }
     ]
   }
 ];
@@ -274,14 +277,17 @@ export function AppShell() {
           <Link to="/app" aria-label="StrandPath dashboard" onClick={close} className="min-w-0">
             <Logo size={24} inverted />
           </Link>
-          <Link
-            to="/app/profile"
-            onClick={close}
-            aria-label="My profile"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
-          >
-            {initials}
-          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <NotificationsButton to="/app/notifications" />
+            <Link
+              to="/app/profile"
+              onClick={close}
+              aria-label="My profile"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
+            >
+              {initials}
+            </Link>
+          </div>
         </header>
 
         {user && !user.emailVerified && (

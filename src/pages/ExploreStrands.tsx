@@ -3,6 +3,8 @@ import { StrandCard } from '../components/site/StrandCard';
 import { api } from '../lib/api';
 import { Strand } from '../types/api';
 import { ErrorState, LoadingBlock } from '../components/ui/Primitives';
+import { Photo } from '../components/ui/Photo';
+import { heroImage } from '../assets/images';
 
 const filters = ['All strands', 'Academic', 'TVL', 'Arts & Design', 'Sports'];
 
@@ -24,8 +26,17 @@ export function ExploreStrands() {
 
   return (
     <>
-      <section className="border-b border-line">
-        <div className="mx-auto max-w-content px-6 py-20">
+      <section className="relative overflow-hidden border-b border-line">
+        <Photo
+          src={heroImage.src}
+          alt={heroImage.alt}
+          decorative
+          loading="eager"
+          className="absolute inset-0 h-full w-full"
+          imgClassName="h-full w-full object-cover"
+        />
+        <span aria-hidden className="pointer-events-none absolute inset-0 bg-canvas/85" />
+        <div className="relative mx-auto max-w-content px-6 py-20">
           <p className="text-[13px] font-medium text-brand">Explore strands</p>
           <h1 className="mt-3 max-w-2xl text-[44px] font-semibold leading-[1.1] tracking-[-0.03em] text-ink">
             The Senior High School strands, explained for Grade 6 to Grade 9 students.
