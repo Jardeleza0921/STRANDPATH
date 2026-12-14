@@ -186,7 +186,7 @@ rubric is not approved. Flagged work goes to review instead of a score.
 
 ## 7. Conflict with the current privacy policy (needs a decision)
 
-`docs/PRIVACY_AND_RECORDS.md` and the code enforce that administrators **never** see
+`docs/privacy.md` and the code enforce that administrators **never** see
 an individual student's submission, answer, grade or profile. `/api/admin/students`,
 `/api/admin/submissions` and the old review endpoints return 404. `docs/improvement-program.md`
 states "No administrator grades or reviews individual student work."

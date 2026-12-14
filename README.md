@@ -1,235 +1,121 @@
 # STRANDPATH
 
-**An educational exploration, self-discovery and strand-guidance platform for Grade 6 to Grade 9 students.**
+**Student pathway guidance for Grades 6–9 in the Philippines.** Explore interests,
+understand strengths, and see how Senior High School tracks, college programmes,
+TESDA qualifications and careers connect.
 
-Live site: **https://jardeleza0921.github.io/STRANDPATH/**
+[![Deploy STRANDPATH to GitHub Pages](https://github.com/Jardeleza0921/STRANDPATH/actions/workflows/deploy.yml/badge.svg)](https://github.com/Jardeleza0921/STRANDPATH/actions/workflows/deploy.yml)
+[![Live site](https://img.shields.io/badge/live-jardeleza0921.github.io%2FSTRANDPATH-2f6f4f)](https://jardeleza0921.github.io/STRANDPATH/)
+![Node](https://img.shields.io/badge/node-%E2%89%A522.13-339933)
+![AI](https://img.shields.io/badge/AI-local%20only-6b7280)
 
-STRANDPATH helps students understand their interests, talents, strengths, skills and learning preferences, explore possible Senior High School strands, college programmes and careers, and gradually prepare for future educational decisions. It is a guidance tool: it explains possibilities and next steps, and it never decides a student's future for them.
+**Navigation:** [Overview](#overview) · [Developments](#developments) · [Tools](#tools) · [Contents](#contents) · [About](#about) · [Ownership](#ownership)
+
+![STRANDPATH landing page](docs/assets/screenshots/landing.png)
+
+| Guidance agent | Career directory | Curriculum reference |
+| --- | --- | --- |
+| ![Guidance agent](docs/assets/screenshots/guidance-agent.png) | ![Career directory](docs/assets/screenshots/career-directory.png) | ![Curriculum](docs/assets/screenshots/curriculum.png) |
+
+Screenshots are taken from the deployed application.
 
 ---
 
-## 1. Project Overview
+## Overview
 
-Students in Grades 6 to 9 are often asked to think about a Senior High School strand before they have had a structured chance to explore what they enjoy and what they are good at. STRANDPATH slows that decision down.
+STRANDPATH is a guidance tool for students in Grades 6 to 9. It does not decide a
+student's future. It shows possibilities, explains the reasoning, and keeps every
+record private to the student.
 
-A pre-assessment produces **strand alignment indicators** with visible reasoning. AI Strand Assistance explains those results in the student's own context. Students can explore every strand, compare pathways, choose any strand (including one that needs preparation), follow a personalised development programme, and reassess as their interests grow.
+A student takes a grade-level assessment, reads an explained alignment result,
+explores the seven familiar strand categories and the current Senior High School
+structure, follows a short improvement programme, and can reassess as interests
+change. A separate career directory links 38 occupations to SHS clusters, college
+programmes, TESDA qualifications and licences.
 
-The published application is a static website. It runs entirely in the browser, stores records in that browser, and is deployed with GitHub Pages. It does not require a server, database or API key. An optional Node/SQLite backend exists for shared accounts, real email, Google sign-in and administrator oversight.
+- **Live application:** <https://jardeleza0921.github.io/STRANDPATH/>
+- **Modes:** static browser build (GitHub Pages) and an optional Node + SQLite API.
+- **Scope:** Grades 6–9 only. Grade 10–12 are outside the student scope.
+- **Privacy:** administrators see aggregate counts only, never an individual student record.
 
-## 2. Scope and Objectives
+Start with [What STRANDPATH is](docs/about.md) or go straight to [installation](docs/setup.md).
 
-- Support **Grade 6, Grade 7, Grade 8 and Grade 9 only**. Grade 10–12 are not supported student grades.
-- Help students describe interests, strengths, skills and learning preferences in their own words.
-- Show which strands connect to those answers, and explain why.
-- Let students choose any strand, including one that needs preparation.
-- Turn a strand choice into a practical development plan with activities and progress tracking.
-- Present every recommendation as exploratory, not as a prediction or a requirement.
-- Encourage reflection and conversation with a teacher, parent or guardian.
+---
 
-## 3. Target Users
+## Developments
 
-- **Grade 6–9 students** exploring interests, strengths and possible pathways.
-- **Parents and guardians** who want to understand what a strand involves.
-
-There are exactly **two roles**:
-
-| Role | Capabilities |
+| Status | Item |
 | --- | --- |
-| **Student** | Register, confirm grade, manage profile, complete assessments, view results, use AI Strand Assistance, explore strands and careers, follow a development programme, keep a private academic record, earn certificates and give anonymous feedback. |
-| **Administrator** | Manage and validate questionnaires, publish validated versions, configure completion requirements, read aggregate usage and effectiveness statistics, and read anonymised feedback and support requests. Provisioned separately and securely. |
+| ✅ Completed | Assessment engine, results, guidance, development programme, private growth record, certificates, notifications, admin aggregate dashboards |
+| ✅ Completed | Strengthened SHS curriculum reference and SY 2026–2027 transition rules |
+| ✅ Completed | 38-record career directory and local guidance agent (no external AI) |
+| 🔄 In progress | Repository presentation and documentation (this phase) |
+| 🧭 Planned | Reviewer workflow, admin content editing, deeper curriculum competencies |
+| 🗑️ Deprecated | Guidance Staff role; use of the seven strands as the official SHS structure |
 
-The Guidance Staff role has been removed entirely. Administrator accounts are never created by Google sign-up or student registration.
+Delivery is by commit to `main` and a GitHub Pages deploy. The repository has
+**no tagged releases yet**.
 
-**Student records are private by design.** No administrator route, page or export exposes an individual student's profile, grades, assessment answers, submissions, certificates, growth record or support identity. Administrators see counts and cohort summaries only, and groups smaller than 10 students are suppressed. Anonymous feedback never stores a student id or email, and free text is redacted before an administrator can read it. See [`docs/PRIVACY_AND_RECORDS.md`](docs/PRIVACY_AND_RECORDS.md).
+Details: [development history and status](docs/developments/README.md) ·
+[changelog](docs/developments/changelog.md) · [roadmap](docs/developments/roadmap.md).
 
-## 4. Grade Lifecycle
+---
 
-- Supported grades: **Grade 6 → Grade 7 → Grade 8 → Grade 9**.
-- A student confirms their current grade during registration, before entering the dashboard.
-- Grades only move **forward one level at a time**. A student cannot reset their lifecycle by re-entering an earlier grade.
-- **Grade 9 is the final eligible grade.** Once Grade 9 enrolment is recorded, the account expiration date is calculated as **30 April of the calendar year following the Grade 9 enrolment year** (for example, Grade 9 in 2026 expires on 30 April 2027).
-- Expiration is enforced by the authentication layer, not by hiding pages. Expired accounts cannot sign in or continue assessment and guidance functions.
-- In the static build, expiration is enforced whenever the app reads the local account. There is **no background scheduler** in static hosting, so a browser that is never opened is not processed. The optional Node backend enforces expiry on every authenticated request and on sign-in.
+## Tools
 
-`shared/grades.js` is the single implementation of these rules, used by the browser build, the Node API and the tests.
-
-## 5. Key Features
-
-- **Grade-personalised pre-assessment**: separate published questionnaire versions for Grades 6, 7, 8 and 9, with wording, length and complexity matched to the grade.
-- **Seven strand profiles** (STEM, ABM, HUMSS, GAS, ICT, Arts & Design, Sports) with subjects, skills, activities, college fields, career areas and considerations.
-- **AI Strand Assistance.** The final personalised guide after assessment. It explains results, strengths and recommended strands from the student's own records and a fixed, reviewed knowledge base. It does not invent scores, change results, or force a strand.
-- **Strand and career exploration** with comparison.
-- **Personalised development programme** generated from the student's biggest gaps, with reflections, optional knowledge checks and automatic completion checks. Ordinary activities are never sent to an administrator for grading.
-- **Private academic record** owned by the student, with self-reported and school-verified labels that are never conflated, subject and period charts, and a Grades 6–9 growth timeline.
-- **Certificates** computed only from configured requirements, each with a unique code, public verification page, revocation support and a clear statement that it is not a DepEd diploma.
-- **Anonymous feedback** with star ratings and redacted free text; there is no author lookup.
-- **Post-assessment comparison** showing what changed.
-- **Progress and history** with dates, completion status and assessment records.
-- **Four colour themes**, each with light and dark modes.
-- **Accessible, responsive layout** with keyboard-friendly controls and visible focus states.
-
-## 6. How the System Works
-
-```
-REGISTER → CONFIRM GRADE (6–9) → PRE-ASSESSMENT → RESULTS → AI STRAND ASSISTANCE
-        → STRAND & CAREER EXPLORATION → DEVELOPMENT PROGRAMME → PRIVATE GROWTH RECORD
-        → CERTIFICATE (when requirements are met) → REASSESS
-```
-
-**Readiness** is computed from defined checkpoints. Completed activities without a knowledge check count as participation, not mastery. 100% means the STRANDPATH criteria are met; it is not an admission guarantee, a grade, or proof of competence.
-
-## 7. Assessment and Questionnaire Management
-
-- The assessment engine in `shared/engine.js` is shared by the browser build and the Node API so both produce identical results.
-- Results are described as **strand alignment indicators**, never probabilities, guarantees or predictions.
-- Administrators can create a draft version, add/edit/remove questions, review factor scores and weights, **validate** the version, then **publish** it. Only validated versions can be published.
-- Validation checks empty questions, duplicate codes, missing answer choices, missing or unknown factor scores, invalid weights and choice limits, missing sections, and out-of-scope references (Grade 10–12).
-- Published versions are immutable and archived versions are read-only, so historical assessments keep the questionnaire version they were taken with. Drafts, validation status, publication status and version history are retained.
-- Validation is a structural and content review. It is **not** scientific or psychometric validation, and the system never claims otherwise.
-
-## 8. Technology Used
-
-- **React 18** with **TypeScript**
-- **Vite 5** for development and production builds
-- **React Router 6** (hash routing on GitHub Pages, browser routing in server mode)
-- **Tailwind CSS 3** with custom theme tokens
-- **lucide-react** icons
-- **Node.js test runner** for the API, assessment engine, grade rules, guidance and development models
-- **GitHub Actions** and **GitHub Pages** for deployment
-
-## 9. System Architecture
-
-```
-Browser
-├── React pages and components        presentation, themes, navigation
-├── shared/content.js                 strands, dimensions, activity library
-├── shared/engine.js                  assessment scoring and strand matching
-├── shared/grades.js                  Grade 6-9 scope and Grade 9 expiration
-├── shared/grade-levels.js            grade-specific questionnaire and stage rules
-├── shared/academics.js               private academic records and growth timeline
-├── shared/evaluation.js              automatic activity completion checks
-├── shared/certification.js           requirements, certificate codes, disclaimers
-├── shared/privacy.js                 cohort suppression and feedback redaction
-├── src/development/                  pathways, readiness, next action
-├── src/guidance/                     rule-based AI Strand Assistance
-└── src/lib/local/                    request handlers + localStorage store
-Optional Node API (server/)
-├── routes/auth.js                    email/password, Google OAuth, sessions
-├── routes/admin.js                   questionnaires, aggregate statistics, anonymised feedback
-└── SQLite database                   users, profiles, assessments, academic records, certificates
-```
-
-- **Routing.** `HashRouter` keeps deep links working on GitHub Pages, where the server cannot rewrite paths. `dist/404.html` covers direct path requests.
-- **Storage.** Static mode stores accounts, assessments, plans, reflections and support requests in `localStorage`. Passwords are hashed with PBKDF2 before storage. Data stays on that device and is not synced.
-- **Server mode.** Set `VITE_API_MODE=server` to use the optional Node API with shared accounts, email delivery, Google sign-in and the administrator dashboard. See `docs/GOOGLE_AUTH.md`.
-
-## 10. Installation and Local Development
-
-Requirements: **Node.js 22.13 or newer** and npm.
-
-```bash
-git clone https://github.com/Jardeleza0921/STRANDPATH.git
-cd STRANDPATH
-npm ci
-npm run dev
-```
-
-Other commands:
-
-| Command | Purpose |
+| Layer | Used in this repository |
 | --- | --- |
-| `npm run dev` | Start the static development server |
-| `npm run dev:api` | Start the optional Node API |
-| `npm run build` | Create the production build in `dist/` |
-| `npm run preview` | Preview the production build locally |
-| `npm run seed` | Seed the optional SQLite database (the administrator account needs `INITIAL_ADMIN_PASSWORD`) |
-| `npm run typecheck` | TypeScript check |
-| `npm test` | API, engine, auth and grade-rule tests |
-| `npm run test:guidance` | Guidance engine checks |
-| `npm run test:development` | Development pathway checks |
+| Frontend | React 18, TypeScript, Vite 5, React Router 6, Tailwind CSS 3, lucide-react |
+| Backend (optional) | Node.js 22, built-in `node:http` server, `node:sqlite` |
+| Database | SQLite, schema version 6 |
+| Machine learning | Local Naive Bayes intent classifier + BM25 retrieval over a TF-IDF index |
+| Testing | Node.js test runner and four check scripts |
+| Deployment | GitHub Actions, GitHub Pages, optional self-hosted Node host |
+| Development tools | npm, ESLint, TypeScript compiler, Vite dev server |
 
-No environment variables or secrets are required for the static application. Server mode requires the Google variables documented in `docs/GOOGLE_AUTH.md` and an administrator password as described below. No password is stored in the repository.
+No paid AI service, external AI API or API key is used. The agent runs in the
+browser and in the Node process.
 
-### Demo accounts on the published static site
+Read [Tools and architecture](docs/tools.md).
 
-The published site has no server, so it ships two fixed demonstration accounts. They are published on purpose so the student and administrator areas can both be opened on the live link, and they are created in the visitor's browser the first time they are used. Signing in on `/login` offers a button that fills either one in.
+---
 
-| Area | Email | Password |
-| --- | --- | --- |
-| Administrator | `admin@strandpath.demo` | `admin12345` |
-| Student | `student@strandpath.demo` | `student12345` |
+## Contents
 
-These credentials protect nothing: any visitor can read them in `src/lib/local/demoAccounts.ts`. The demo administrator only sees aggregate counts from records stored in the same browser, and cannot open any individual student record, so treat its dashboard as a demonstration of the interface, not as school oversight. Anyone can still create their own student account from `/register`. Real administrator accounts with real separation exist only in the optional Node API, described next.
+| Area | Documents |
+| --- | --- |
+| Get started | [Installation](docs/setup.md) · [Configuration](docs/setup.md#configuration) · [Developer guide](docs/setup.md#developer-guide) |
+| Use it | [Student guide](docs/user-guide.md) · [Administrator guide](docs/admin-guide.md) |
+| Curriculum | [Curriculum reference](docs/curriculum.md) · [Career directory](docs/career-directory.md) |
+| Intelligence | [Guidance agent](docs/ai-guidance-agent.md) · [Assessment and evaluation](docs/answer-evaluation.md) · [Evaluation audit](docs/evaluation-audit.md) |
+| Technical | [API](docs/api.md) · [Testing](docs/testing.md) · [Deployment](docs/deployment.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Policy | [Privacy and records](docs/privacy.md) · [Development pathways](docs/development-pathways.md) · [Notifications](docs/notifications.md) |
 
-### Creating the administrator account (server mode)
+Full index: [documentation contents](docs/README.md).
 
-This section applies to server mode (`VITE_API_MODE=server`). There, administrator accounts exist only in the Node API and the seed script provisions them from environment variables.
+---
 
-1. **Choose the credentials.** Export them in the shell that runs the seed:
+## About
 
-   | Variable | Required | Purpose |
-   | --- | --- | --- |
-   | `INITIAL_ADMIN_PASSWORD` (or `ADMIN_PASSWORD`) | Yes | The administrator's first password: at least 8 characters, with a letter and a number. |
-   | `INITIAL_ADMIN_EMAIL` (or `ADMIN_EMAIL`) | No | Defaults to `jjardeleza@paterostechnologicalcollege.edu.ph`. |
-   | `INITIAL_ADMIN_NAME` | No | Defaults to `admin`. |
+Students are often asked to choose a Senior High School strand before they have
+explored what they enjoy. STRANDPATH slows that decision down. It gives Grade 6–9
+students a structured way to describe their interests and strengths, then shows
+the SHS tracks, clusters, college programmes and careers that connect to them.
 
-2. **Seed the database.** Either run the seed command:
+The guidance is deliberately modest. Alignment scores describe answers, not
+ability. The assessment is not a validated psychometric test. The agent is a
+local retrieval system, not a general-purpose chatbot.
 
-   ```bash
-   INITIAL_ADMIN_PASSWORD='choose-a-strong-password' npm run seed
-   ```
+Read [About STRANDPATH](docs/about.md) for purpose, users, impact and limits.
 
-   … or start the API with the variable exported; `npm run dev:api` seeds on boot and prints `Provisioned admin account: <email>` the first time.
+---
 
-3. **Start the API and the app in server mode** (two terminals):
+## Ownership
 
-   ```bash
-   INITIAL_ADMIN_PASSWORD='choose-a-strong-password' npm run dev:api   # API on :8787
-   VITE_API_MODE=server npm run dev                                    # app on :3000
-   ```
+Designed and maintained by **Jaru Iori N. Jardeleza** ([Jardeleza0921](https://github.com/Jardeleza0921)).
 
-4. **Sign in.** Open `http://localhost:3000/login` and use the administrator email and the password above. The first sign-in forces a password change at `/change-password`; afterwards `http://localhost:3000/admin` opens the administrator dashboard.
+© 2026 STRANDPATH. All rights reserved. The repository contains **no licence file**;
+do not assume permission to reuse the code beyond GitHub's terms and applicable law.
 
-Notes:
-
-- Seeding is idempotent but never resets an existing password. If the email already exists it reports `Already exists` and keeps the stored password.
-- To reset a forgotten administrator password, run this from the repository root. It reads the new password from the environment, never writes it to disk, and forces a change at next sign-in:
-
-  ```bash
-  NEW_ADMIN_PASSWORD='new-strong-password' ADMIN_EMAIL='jjardeleza@paterostechnologicalcollege.edu.ph' node --input-type=module -e "
-    import { openDb } from './server/db.js';
-    import { hashPassword } from './server/auth.js';
-    const db = openDb();
-    const email = (process.env.ADMIN_EMAIL || 'jjardeleza@paterostechnologicalcollege.edu.ph').toLowerCase();
-    const result = db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE email = ?').run(hashPassword(process.env.NEW_ADMIN_PASSWORD), email);
-    if (!result.changes) { console.error('No account with that email:', email); process.exit(1); }
-    console.log('Password reset for', email);
-    db.close();
-  "
-  ```
-
-- For a deployed server build, set `INITIAL_ADMIN_PASSWORD` in that host's environment and run `npm run seed` once; keep the value out of the repository.
-
-## 11. GitHub Pages Deployment
-
-Deployment is automatic. A push to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which installs dependencies, type-checks, runs the model tests, builds with the repository base path, copies `index.html` to `404.html`, and deploys to GitHub Pages.
-
-**Repository setup:** under **Settings → Pages**, set **Source** to **GitHub Actions**.
-
-For a user site or custom domain at the root, build with `VITE_BASE_PATH=/`. See [`docs/STATIC_DEPLOYMENT.md`](docs/STATIC_DEPLOYMENT.md).
-
-## 12. Project Limitations (stated honestly)
-
-- **Static hosting cannot provide** server-side authentication, a shared database, background scheduled jobs, guaranteed automatic account deletion, real email delivery, or globally synced statistics. The GitHub Pages build does not pretend otherwise.
-- **Data is per browser.** In static mode, clearing site data, using private mode, or switching device removes the records, and there is no server copy.
-- **Account expiration in static mode** is checked by the application when it runs. There is no scheduler that expires an account while the site is closed. Guaranteed expiration and removal require the Node backend or another scheduled service.
-- **Google sign-in** requires the Node backend and Google OAuth configuration. It is not simulated on GitHub Pages. See `docs/GOOGLE_AUTH.md`.
-- **Not a validated psychometric instrument.** The questionnaire is a transparent, reviewed draft, not a statistically validated test.
-- **AI Strand Assistance is rule-based.** It uses a fixed knowledge base and the student's own records. It is not a generative model and cannot answer arbitrary questions.
-- **Readiness and alignment are not guarantees.** They do not promise admission, a grade or success.
-
-## 13. Author and Ownership
-
-Designed and maintained by **Jardeleza0921**.
-
-© 2026 STRANDPATH. All rights reserved.
+Credits, data attributions and third-party licences are listed in
+[Ownership and credits](docs/ownership.md).

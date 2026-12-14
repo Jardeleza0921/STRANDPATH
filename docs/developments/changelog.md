@@ -1,0 +1,90 @@
+# Changelog
+
+All dates are the commit dates in this repository. There are no version tags; the
+short commit hash identifies each change.
+
+## 2026-12-14 — Repository presentation
+
+- Rewrote the README as a six-area portal: Overview, Developments, Tools, Contents,
+  About, Ownership.
+- Split documentation into linked pages, merged duplicate deployment and Google
+  auth notes, and added API, testing, troubleshooting and ownership pages.
+- Moved diagrams to `docs/assets/diagrams/` and added real screenshots of the live
+  application.
+- Removed a stray screenshot from the repository root.
+- Added contribution guidance and issue/pull request templates.
+- Added a Markdown link checker to the troubleshooting page.
+
+## 2026-12-14 — Curriculum, careers and local agent
+
+Commit `888afd1`.
+
+- Added the Strengthened SHS reference: two tracks, 15 clusters, official elective
+  titles, SY 2026–2027 transition rules, legacy strand mapping.
+- Added a 38-record career directory across 32 categories, with official agency
+  links and no salary or employment-rate claims.
+- Added a local guidance agent: Naive Bayes intent classifier, BM25 retrieval over
+  105 documents, citations, clarification and uncertainty.
+- Added answer validation with eight states, reported beside every evaluation.
+- Added student pages for careers, curriculum and the agent, plus an admin
+  knowledge-base status page.
+- Added `/api/curriculum`, `/api/careers/directory`, `/api/knowledge/status` and
+  `POST /api/agent/ask`.
+- Added 9 API tests and 22 agent checks.
+
+## 2026-12-14 — Media, notifications and charts
+
+Commit `c26740a`.
+
+- Added nine local photographs with alt text and fallbacks.
+- Extended notifications with kind, destination, dismissal and real events for
+  assessment, programme, evaluation, certificate, feedback and tickets.
+- Added a student activity donut and seven-strand alignment chart.
+- Added an administrator submissions-over-time chart.
+- Fixed a pending assessment save that could be lost on navigation.
+
+## 2026-12-13 — Portal and evaluation
+
+- Added a shared portal topbar with breadcrumb, alerts and profile menu.
+- Read activity answers against strand and activity criteria.
+
+## 2026-12-08 — Privacy and growth
+
+- Made individual student records private to the student; administrators see
+  aggregate data only.
+- Added the grade-level growth timeline and academic records.
+- Built the improvement programme generation from strand-specific gaps.
+
+## 2026-12-01 — Navigation and analytics
+
+- Restructured public, student and admin navigation into sections.
+- Redesigned the landing and authentication pages.
+- Improved dashboards and student progress analytics.
+
+## 2026-11-30 — UI and account scope
+
+- Redesigned the interface and all four themes.
+- Added static demo accounts for the published site.
+- Removed the hard-coded seed password; administrators are provisioned from the
+  environment.
+- Scoped the student population to Grades 6–9, removed the Guidance Staff role,
+  added the grade lifecycle and questionnaire validation.
+
+## 2026-11-27 — Static release and progression
+
+- Added development progression, readiness tracking and adaptive guidance.
+- Enabled the administrator dashboard in static mode.
+- Cleaned the deployment and presentation for the GitHub Pages release.
+
+## 2026-11-25 — Platform build
+
+- Built the complete guidance platform: accounts, assessment, activities,
+  certificates, support, feedback and administrator pages.
+- Added an optional container deployment and a Netlify frontend experiment. The
+  current repository contains neither configuration; GitHub Pages is the only
+  deployment target.
+
+## 2026-09-16 — Prototype
+
+- Initial React prototype with routing, landing page, mobile preview and design
+  system pages.
