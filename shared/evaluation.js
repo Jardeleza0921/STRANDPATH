@@ -16,6 +16,7 @@
 
 import { analyzeAnswer, coverage, hasCausal, hasNumber, hasUnit, tokenize, weightedCoverage } from './text-analysis.js';
 import { RUBRIC_VERSION, rubricFor, strandProfile } from './strand-rubrics.js';
+import { validateAnswer } from './validation/answers.js';
 
 export const MIN_ANSWER_LENGTH = 40;
 export const PASS_SCORE = 60;
@@ -192,7 +193,8 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
         checkScore: null,
         feedback: 'Complete every self-check question before submitting, so the system can confirm your understanding.',
         notes: ['Self-check incomplete'],
-        evaluation: null
+        evaluation: null,
+        validation: validateAnswer({ question: 'self-check', answer: '', allowEmpty: false })
       };
     }
     const correct = check.reduce((sum, question, index) => sum + (Number(list[index]) === Number(question.answer) ? 1 : 0), 0);
@@ -211,7 +213,8 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
           ...explanations
         ].join('\n\n'),
         notes: [`Self-check ${checkScore}%`],
-        evaluation: null
+        evaluation: null,
+        validation
       };
     }
     notes.push(`Self-check ${checkScore}%`);
@@ -219,6 +222,14 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
 
   const analysis = analyzeAnswer(text);
   const evaluation = evaluateCriteria({ answer: text, attachment, activity, strand });
+  // Validation is reported next to the score. It never changes an approved
+  // submission into a rejection, and it never treats a wrong answer as invalid.
+  const validation = validateAnswer({
+    question: [activity?.title, activity?.completionCriteria].filter(Boolean).join(' '),
+    criteria: Array.isArray(activity?.objectives) ? activity.objectives : [],
+    answer: text,
+    attachment
+  });
 
   if (text.length < MIN_ANSWER_LENGTH && !attachment) {
     return {
@@ -226,7 +237,8 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
       checkScore,
       feedback: `Add a little more detail (at least ${MIN_ANSWER_LENGTH} characters, about ${MIN_ANSWER_LENGTH / 6} words) or attach a file that shows your work, then resubmit.`,
       notes: [...notes, 'Response too short'],
-      evaluation
+      evaluation,
+      validation
     };
   }
 
@@ -248,7 +260,8 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
         `Submission requirements: ${activity?.completionCriteria ?? 'follow the instructions on this page.'}`
       ].join('\n\n'),
       notes: [...notes, 'Not yet about this activity'],
-      evaluation
+      evaluation,
+      validation
     };
   }
 
@@ -266,7 +279,8 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
     checkScore,
     feedback: lines.join(' '),
     notes,
-    evaluation
+    evaluation,
+    validation
   };
 }
 

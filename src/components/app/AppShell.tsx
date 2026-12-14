@@ -3,6 +3,8 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
   AwardIcon,
   BarChart3Icon,
+  BotIcon,
+  BriefcaseIcon,
   BookOpenIcon,
   GraduationCapIcon,
   ClipboardListIcon,
@@ -63,6 +65,8 @@ const groups: PortalNavGroup[] = [
       { to: '/app/strands', label: 'Strand explorer', icon: LayersIcon, end: true },
       { to: '/app/strands/compare', label: 'Compare strands', icon: ScaleIcon },
       { to: '/app/pathways', label: 'Career pathways', icon: RouteIcon },
+      { to: '/app/careers', label: 'Career directory', icon: BriefcaseIcon },
+      { to: '/app/curriculum', label: 'Curriculum explorer', icon: BookOpenIcon },
       { to: '/app/development', label: 'Development journey', icon: FlagIcon }
     ]
   },
@@ -70,6 +74,7 @@ const groups: PortalNavGroup[] = [
     id: 'assistance',
     label: 'Strand assistance',
     items: [
+      { to: '/app/guidance', label: 'Guidance agent', icon: BotIcon },
       { to: '/app/assistance', label: 'Personalized guidance', icon: MessageCircleIcon },
       { to: '/app/program', label: 'Improvement program', icon: SparklesIcon, end: true },
       { to: '/app/activities', label: 'Recommended activities', icon: LayersIcon },

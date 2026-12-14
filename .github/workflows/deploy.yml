@@ -45,6 +45,9 @@ jobs:
       - name: Check the built-in activity evaluator
         run: npm run test:evaluation
 
+      - name: Check the local guidance agent and curriculum data
+        run: npm run test:agent
+
       - name: Build the static site
         env:
           # Project sites are served from https://<user>.github.io/<repository>/

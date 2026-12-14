@@ -13,6 +13,7 @@ import { ExploreStrands } from './pages/ExploreStrands';
 import { About } from './pages/About';
 import { StrandDetailPage } from './pages/StrandDetailPage';
 import { Careers } from './pages/Careers';
+import { Curriculum } from './pages/Curriculum';
 import { Methodology } from './pages/Methodology';
 import { WhatIsStrandPath } from './pages/site/WhatIsStrandPath';
 import { WhyReflection } from './pages/site/WhyReflection';
@@ -57,6 +58,9 @@ import { Achievements } from './pages/app/Achievements';
 import { Certificates } from './pages/app/Certificates';
 import { Feedback } from './pages/app/Feedback';
 import { Notifications } from './pages/app/Notifications';
+import { GuidanceAgent } from './pages/app/GuidanceAgent';
+import { CareerExplorer } from './pages/app/CareerExplorer';
+import { CurriculumExplorer } from './pages/app/CurriculumExplorer';
 import { VerifyCertificate } from './pages/site/VerifyCertificate';
 
 import { AdminOverview } from './pages/admin/AdminOverview';
@@ -69,6 +73,7 @@ import { AdminTickets } from './pages/admin/AdminTickets';
 import { AdminAnalytics } from './pages/admin/AdminAnalytics';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminLogs } from './pages/admin/AdminLogs';
+import { AdminKnowledge } from './pages/admin/AdminKnowledge';
 
 const Router = routerMode === 'hash' ? HashRouter : BrowserRouter;
 
@@ -88,6 +93,7 @@ export function App() {
               <Route path="/strands" element={<ExploreStrands />} />
               <Route path="/strands/:slug" element={<StrandDetailPage />} />
               <Route path="/careers" element={<Careers />} />
+              <Route path="/curriculum" element={<Curriculum />} />
               <Route path="/methodology" element={<Methodology />} />
               <Route path="/about" element={<About />} />
               <Route path="/login" element={<Login />} />
@@ -132,6 +138,9 @@ export function App() {
               <Route path="strands/compare" element={<CompareStrands />} />
               <Route path="strands/:slug" element={<StrandDetail />} />
               <Route path="pathways" element={<Pathways />} />
+              <Route path="guidance" element={<GuidanceAgent />} />
+              <Route path="careers" element={<CareerExplorer />} />
+              <Route path="curriculum" element={<CurriculumExplorer />} />
               <Route path="development" element={<Development />} />
               <Route path="program" element={<Program />} />
               <Route path="program/activities/:id" element={<ActivityPage />} />
@@ -170,6 +179,7 @@ export function App() {
               <Route path="analytics" element={<AdminAnalytics />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />
+              <Route path="knowledge" element={<AdminKnowledge />} />
               <Route path="notifications" element={<Notifications audience="admin" />} />
             </Route>}
 

@@ -7,6 +7,7 @@ import {
   BarChart3Icon,
   BuildingIcon,
   ClipboardListIcon,
+  DatabaseIcon,
   FileClockIcon,
   LayoutDashboardIcon,
   LayersIcon,
@@ -46,6 +47,7 @@ const groups: PortalNavGroup[] = [
     items: [
       { to: '/admin/strands', label: 'Strand management', icon: LayersIcon },
       { to: '/admin/activities', label: 'Activity management', icon: ActivityIcon },
+      { to: '/admin/knowledge', label: 'Knowledge base', icon: DatabaseIcon },
       { to: '/admin/settings', label: 'System settings', icon: SettingsIcon }
     ]
   },

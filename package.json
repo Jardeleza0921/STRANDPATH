@@ -15,6 +15,7 @@
     "test:guidance": "node scripts/check-guidance.mjs",
     "test:development": "node scripts/check-development.mjs",
     "test:evaluation": "node scripts/check-evaluation.mjs",
+    "test:agent": "node scripts/check-ml.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "preview": "npx vite preview"
