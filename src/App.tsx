@@ -49,7 +49,6 @@ import { ActivityPage } from './pages/app/ActivityPage';
 import { Progress } from './pages/app/Progress';
 import { Development } from './pages/app/Development';
 import { PostAssessment } from './pages/app/PostAssessment';
-import { Assistance } from './pages/app/Assistance';
 import { Support } from './pages/app/Support';
 import { Profile } from './pages/app/Profile';
 import { Settings } from './pages/app/Settings';
@@ -58,6 +57,7 @@ import { Achievements } from './pages/app/Achievements';
 import { Certificates } from './pages/app/Certificates';
 import { Feedback } from './pages/app/Feedback';
 import { Notifications } from './pages/app/Notifications';
+import { Announcements } from './pages/app/Announcements';
 import { GuidanceAgent } from './pages/app/GuidanceAgent';
 import { CareerExplorer } from './pages/app/CareerExplorer';
 import { CurriculumExplorer } from './pages/app/CurriculumExplorer';
@@ -74,6 +74,7 @@ import { AdminAnalytics } from './pages/admin/AdminAnalytics';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminLogs } from './pages/admin/AdminLogs';
 import { AdminKnowledge } from './pages/admin/AdminKnowledge';
+import { AdminAnnouncements } from './pages/admin/AdminAnnouncements';
 
 const Router = routerMode === 'hash' ? HashRouter : BrowserRouter;
 
@@ -148,8 +149,10 @@ export function App() {
               <Route path="learning-guide" element={<LearningGuide />} />
               <Route path="progress" element={<Progress />} />
               <Route path="post-assessment" element={<PostAssessment />} />
-              <Route path="assistance" element={<Assistance />} />
-              <Route path="coach" element={<Navigate to="/app/assistance" replace />} />
+              <Route path="announcements" element={<Announcements />} />
+              {/* One unified guidance assistant. Old links still land on it. */}
+              <Route path="assistance" element={<Navigate to="/app/guidance" replace />} />
+              <Route path="coach" element={<Navigate to="/app/guidance" replace />} />
               <Route path="support" element={<Support />} />
               <Route path="support/requests" element={<Support />} />
               <Route path="profile" element={<Profile />} />
@@ -180,6 +183,7 @@ export function App() {
               <Route path="settings" element={<AdminSettings />} />
               <Route path="logs" element={<AdminLogs />} />
               <Route path="knowledge" element={<AdminKnowledge />} />
+              <Route path="announcements" element={<AdminAnnouncements />} />
               <Route path="notifications" element={<Notifications audience="admin" />} />
             </Route>}
 

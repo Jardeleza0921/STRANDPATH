@@ -26,6 +26,7 @@ const kindMeta: Record<string, { label: string; icon: React.ComponentType<{ clas
   achievement: { label: 'Achievement', icon: AwardIcon },
   ticket: { label: 'Support', icon: LifeBuoyIcon },
   feedback: { label: 'Feedback', icon: MessageSquareIcon },
+  announcement: { label: 'Announcement', icon: BellIcon },
   general: { label: 'Notice', icon: BellIcon }
 };
 

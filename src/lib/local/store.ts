@@ -47,6 +47,7 @@ function emptyDatabase(): LocalDatabase {
     certificates: [],
     tickets: [],
     notifications: [],
+    announcements: [],
     settings: defaultSettings(),
     session: null
   };
@@ -88,6 +89,7 @@ export function readDb(): LocalDatabase {
       certificates: Array.isArray(parsed.certificates) ? parsed.certificates : [],
       tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
       settings: parsed.settings ?? defaultSettings(),
       session: parsed.session ?? null
     };

@@ -3,7 +3,6 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
   ActivityIcon,
   BellIcon,
-  ArrowLeftIcon,
   BarChart3Icon,
   BuildingIcon,
   ClipboardListIcon,
@@ -13,6 +12,7 @@ import {
   LayersIcon,
   LifeBuoyIcon,
   LogOutIcon,
+  MegaphoneIcon,
   MenuIcon,
   MessageSquareIcon,
   SettingsIcon,
@@ -29,32 +29,45 @@ import { NotificationsButton } from '../nav/NotificationsButton';
 
 const groups: PortalNavGroup[] = [
   {
-    id: 'primary',
-    label: 'Primary',
+    id: 'overview',
+    label: 'Overview',
     items: [
-      { to: '/admin', label: 'Overview', icon: LayoutDashboardIcon, end: true },
-      { to: '/admin/analytics', label: 'Aggregate engagement', icon: BarChart3Icon },
-      { to: '/admin/schools', label: 'School adoption', icon: BuildingIcon },
+      { to: '/admin', label: 'System overview', icon: LayoutDashboardIcon, end: true },
+      { to: '/admin/analytics', label: 'Aggregate analytics', icon: BarChart3Icon },
+      { to: '/admin/schools', label: 'School adoption', icon: BuildingIcon }
+    ]
+  },
+  {
+    id: 'engagement',
+    label: 'Student engagement',
+    items: [
       { to: '/admin/feedback', label: 'Anonymous feedback', icon: MessageSquareIcon },
-      { to: '/admin/questionnaire', label: 'Questionnaires', icon: ClipboardListIcon },
       { to: '/admin/tickets', label: 'Support inbox', icon: LifeBuoyIcon },
       { to: '/admin/notifications', label: 'Notifications', icon: BellIcon }
     ]
   },
   {
-    id: 'management',
-    label: 'Management',
+    id: 'content',
+    label: 'Learning content',
     items: [
-      { to: '/admin/strands', label: 'Strand management', icon: LayersIcon },
+      { to: '/admin/questionnaire', label: 'Questionnaires', icon: ClipboardListIcon },
       { to: '/admin/activities', label: 'Activity management', icon: ActivityIcon },
-      { to: '/admin/knowledge', label: 'Knowledge base', icon: DatabaseIcon },
-      { to: '/admin/settings', label: 'System settings', icon: SettingsIcon }
+      { to: '/admin/strands', label: 'Strand and pathway management', icon: LayersIcon },
+      { to: '/admin/knowledge', label: 'Knowledge base', icon: DatabaseIcon }
     ]
   },
   {
-    id: 'security',
-    label: 'Security',
-    items: [{ to: '/admin/logs', label: 'Administrative log', icon: FileClockIcon }]
+    id: 'communication',
+    label: 'Communication',
+    items: [{ to: '/admin/announcements', label: 'Updates & announcements', icon: MegaphoneIcon }]
+  },
+  {
+    id: 'system',
+    label: 'System administration',
+    items: [
+      { to: '/admin/settings', label: 'System settings', icon: SettingsIcon },
+      { to: '/admin/logs', label: 'Administrative logs', icon: FileClockIcon }
+    ]
   }
 ];
 
@@ -123,13 +136,9 @@ export function AdminShell() {
         <ThemeSwitcher onDark />
       </div>
 
-      <PortalNav groups={groups} onNavigate={close} label="Administration" />
+      <PortalNav groups={groups} onNavigate={close} label="Administration" resetKey={open} />
 
       <div className="mt-3 border-t border-white/10 pt-3">
-        <Link to="/app" onClick={close} className="sp-nav-item">
-          <ArrowLeftIcon className="h-[17px] w-[17px] shrink-0" aria-hidden />
-          Student view
-        </Link>
         <button
           type="button"
           onClick={() => {
@@ -202,7 +211,7 @@ export function AdminShell() {
           profileHref="/admin/settings"
           profileLabel="System settings"
           profileIcon={SettingsIcon}
-          links={[{ to: '/admin/logs', label: 'Administrative log', icon: FileClockIcon }]}
+          links={[{ to: '/admin/announcements', label: 'Updates & announcements', icon: MegaphoneIcon }]}
           onSignOut={() => setSignOutOpen(true)}
         />
 

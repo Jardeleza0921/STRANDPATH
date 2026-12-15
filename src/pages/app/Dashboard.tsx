@@ -34,6 +34,7 @@ export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [development, setDevelopment] = useState<DevelopmentBundle | null>(null);
   const [notices, setNotices] = useState<NotificationItem[]>([]);
+  const [announcement, setAnnouncement] = useState<{ id: number; title: string; summary: string; categoryLabel: string; pinned: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -52,6 +53,10 @@ export function Dashboard() {
     api
       .get<{ notifications: NotificationItem[] }>('/notifications')
       .then((result) => setNotices(result.notifications.filter((item) => !item.readAt).slice(0, 3)))
+      .catch(() => undefined);
+    api
+      .get<{ announcements: { id: number; title: string; summary: string; categoryLabel: string; pinned: boolean }[] }>('/announcements')
+      .then((result) => setAnnouncement(result.announcements[0] ?? null))
       .catch(() => undefined);
   }, []);
 
@@ -104,6 +109,24 @@ export function Dashboard() {
           </p>
           <Link to="/app/academics" className="text-[12px] font-medium text-brand hover:text-brand-dark">
             Open academic growth →
+          </Link>
+        </div>
+      )}
+
+      {announcement && (
+        <div className="mt-4">
+          <Link
+            to={`/app/announcements?announcement=${announcement.id}`}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3 transition-colors hover:border-brand"
+          >
+            <span className="min-w-0">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-brand-dark">
+                {announcement.pinned ? 'Pinned announcement' : 'Latest announcement'} · {announcement.categoryLabel}
+              </span>
+              <span className="mt-0.5 block truncate text-[13px] font-medium text-ink">{announcement.title}</span>
+              <span className="mt-0.5 line-clamp-1 block text-[12px] text-muted">{announcement.summary}</span>
+            </span>
+            <ArrowRightIcon className="h-4 w-4 shrink-0 text-faint" aria-hidden />
           </Link>
         </div>
       )}
@@ -566,8 +589,8 @@ export function Dashboard() {
               <h2 className="text-[15px] font-semibold text-ink">Guidance and help</h2>
             </div>
             <div className="mt-3 space-y-2 text-[13px]">
-              <Link to="/app/assistance" className="flex items-center justify-between rounded-md border border-line px-3 py-2 hover:border-brand">
-                <span className="text-ink">Strand Assistance</span>
+              <Link to="/app/guidance" className="flex items-center justify-between rounded-md border border-line px-3 py-2 hover:border-brand">
+                <span className="text-ink">Guidance assistant</span>
                 <ArrowRightIcon className="h-3.5 w-3.5 text-faint" aria-hidden />
               </Link>
               <Link to="/app/support" className="flex items-center justify-between rounded-md border border-line px-3 py-2 hover:border-brand">

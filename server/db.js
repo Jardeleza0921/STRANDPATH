@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -356,6 +356,28 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published','archived')),
+  audience TEXT NOT NULL DEFAULT 'all' CHECK(audience IN ('all','students','admins','grades')),
+  grade_levels TEXT NOT NULL DEFAULT '[]',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  image_url TEXT,
+  attachment_url TEXT,
+  links TEXT NOT NULL DEFAULT '[]',
+  publish_at TEXT,
+  published_at TEXT,
+  notified_at TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_announcements_status ON announcements(status, publish_at);
 `;
 
 export function openDb(path = process.env.DB_PATH || 'server/data/strandpath.db') {
@@ -388,7 +410,8 @@ export function migrate(db) {
     ['activity_submissions', 'evaluation_json', 'TEXT'],
     ['notifications', 'kind', 'TEXT'],
     ['notifications', 'href', 'TEXT'],
-    ['notifications', 'dismissed_at', 'TEXT']
+    ['notifications', 'dismissed_at', 'TEXT'],
+    ['announcements', 'notified_at', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();

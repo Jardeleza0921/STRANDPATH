@@ -17,6 +17,7 @@ import {
   ListChecksIcon,
   LogOutIcon,
   MailWarningIcon,
+  MegaphoneIcon,
   MenuIcon,
   MessageCircleIcon,
   RefreshCwIcon,
@@ -74,12 +75,16 @@ const groups: PortalNavGroup[] = [
     id: 'assistance',
     label: 'Strand assistance',
     items: [
-      { to: '/app/guidance', label: 'Guidance agent', icon: BotIcon },
-      { to: '/app/assistance', label: 'Personalized guidance', icon: MessageCircleIcon },
+      { to: '/app/guidance', label: 'Guidance assistant', icon: BotIcon },
       { to: '/app/program', label: 'Improvement program', icon: SparklesIcon, end: true },
       { to: '/app/activities', label: 'Recommended activities', icon: LayersIcon },
       { to: '/app/learning-guide', label: 'Learning guide', icon: BookOpenIcon }
     ]
+  },
+  {
+    id: 'updates',
+    label: 'Updates',
+    items: [{ to: '/app/announcements', label: 'Announcements', icon: MegaphoneIcon }]
   },
   {
     id: 'growth',
@@ -181,7 +186,7 @@ export function AppShell() {
         <ThemeSwitcher onDark />
       </div>
 
-      <PortalNav groups={groups} onNavigate={close} label="Student application" />
+      <PortalNav groups={groups} onNavigate={close} label="Student application" resetKey={open} />
 
       <div className="mt-3 border-t border-white/10 pt-3">
         {user?.role === 'admin' && (

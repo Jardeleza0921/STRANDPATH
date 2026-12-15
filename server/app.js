@@ -39,6 +39,7 @@ import { maskName, redactFeedback } from '../shared/privacy.js';
 import { notify, notifyAdmins } from './notify.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerKnowledgeRoutes } from './routes/knowledge.js';
+import { registerAnnouncementRoutes } from './routes/announcements.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { createMailer } from './mailer.js';
 
@@ -828,6 +829,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   });
 
   registerKnowledgeRoutes(router, { db });
+  registerAnnouncementRoutes(router, { db });
 
   router.get('/api/careers', async () => {
     const strands = activeStrands(db);

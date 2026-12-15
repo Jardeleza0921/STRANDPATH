@@ -1,4 +1,10 @@
 import type { StrandEvaluation, ThemeName } from '../../types/api';
+import type {
+  AnnouncementAudience,
+  AnnouncementCategory,
+  AnnouncementLink,
+  AnnouncementStatus
+} from '../../../shared/announcements.js';
 
 export interface LocalUserRecord {
   id: number;
@@ -244,6 +250,28 @@ export interface LocalSession {
   expiresAt: string;
 }
 
+/** One administrator announcement. Stored in this browser in the static build. */
+export interface LocalAnnouncementRecord {
+  id: number;
+  title: string;
+  category: AnnouncementCategory;
+  summary: string;
+  body: string;
+  status: AnnouncementStatus;
+  audience: AnnouncementAudience;
+  gradeLevels: string[];
+  pinned: boolean;
+  imageUrl: string | null;
+  attachmentUrl: string | null;
+  links: AnnouncementLink[];
+  publishAt: string | null;
+  publishedAt: string | null;
+  notifiedAt: string | null;
+  createdBy: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LocalDatabase {
   version: 4;
   nextId: number;
@@ -258,6 +286,7 @@ export interface LocalDatabase {
   certificates: LocalCertificateRecord[];
   tickets: LocalTicketRecord[];
   notifications: LocalNotificationRecord[];
+  announcements: LocalAnnouncementRecord[];
   settings: LocalSettingsRecord;
   session: LocalSession | null;
 }

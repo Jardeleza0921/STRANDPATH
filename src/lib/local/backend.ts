@@ -32,6 +32,15 @@ import {
 import { evaluateSubmission } from '../../../shared/evaluation.js';
 import { maskName, redactFeedback } from '../../../shared/privacy.js';
 import {
+  ANNOUNCEMENT_AUDIENCES,
+  ANNOUNCEMENT_CATEGORIES,
+  ANNOUNCEMENT_GRADES,
+  announcementPayload,
+  canViewAnnouncement,
+  effectiveDate,
+  validateAnnouncement
+} from '../../../shared/announcements.js';
+import {
   ATTACHMENT_LIMITS,
   calculateProgress,
   deriveActivityStatus,
@@ -76,6 +85,7 @@ import type {
   LocalAcademicRecord,
   LocalAssessmentRecord,
   LocalAssessmentResult,
+  LocalAnnouncementRecord,
   LocalCertificateRecord,
   LocalDatabase,
   LocalAttachment,
@@ -464,6 +474,47 @@ function notifyLocal(
 
 function notifyLocalAdmins(db: LocalDatabase, payload: { kind: string; title: string; body: string; href?: string | null }): void {
   db.users.filter((row) => row.role === 'admin').forEach((admin) => notifyLocal(db, admin.id, payload));
+}
+
+/* ---------------------------------------------------------- announcements */
+
+function announcementReader(db: LocalDatabase, user: LocalUserRecord) {
+  return { role: user.role, gradeLevel: db.profiles[String(user.id)]?.gradeLevel ?? null };
+}
+
+function announcementRecipients(db: LocalDatabase, announcement: LocalAnnouncementRecord): LocalUserRecord[] {
+  if (announcement.audience === 'admins') return db.users.filter((row) => row.role === 'admin' && row.status === 'active');
+  if (announcement.audience === 'students') return db.users.filter((row) => row.role === 'student' && row.status === 'active');
+  if (announcement.audience === 'grades') {
+    return db.users.filter(
+      (row) =>
+        row.role === 'student' &&
+        row.status === 'active' &&
+        announcement.gradeLevels.includes(db.profiles[String(row.id)]?.gradeLevel ?? '')
+    );
+  }
+  return db.users.filter((row) => row.status === 'active');
+}
+
+/** Deliver one notification per recipient when a published announcement is due. */
+function deliverDueAnnouncementsLocal(db: LocalDatabase): void {
+  const stamp = now();
+  for (const announcement of db.announcements) {
+    if (announcement.status !== 'published' || announcement.notifiedAt) continue;
+    if (announcement.publishAt && announcement.publishAt > stamp) continue;
+    for (const recipient of announcementRecipients(db, announcement)) {
+      notifyLocal(db, recipient.id, {
+        kind: 'announcement',
+        title: `Update: ${announcement.title}`,
+        body: announcement.summary,
+        href:
+          announcement.audience === 'admins'
+            ? '/admin/announcements'
+            : `/app/announcements?announcement=${announcement.id}`
+      });
+    }
+    announcement.notifiedAt = stamp;
+  }
 }
 
 /** Called inside updateDb once every configured requirement is met. */
@@ -1671,6 +1722,121 @@ function adminRoute<T>(
     });
   }
 
+  // ---- announcements: the local administrator can manage these in the browser
+  if (method === 'GET' && pathname === '/admin/announcements') {
+    return updateDb((current) => {
+      deliverDueAnnouncementsLocal(current);
+      const params = new URLSearchParams(search);
+      const status = params.get('status') ?? '';
+      const category = params.get('category') ?? '';
+      const query = (params.get('q') ?? '').trim().toLowerCase();
+      const rows = current.announcements;
+      const filtered = rows
+        .filter((item) => !status || item.status === status)
+        .filter((item) => !category || item.category === category)
+        .filter(
+          (item) =>
+            !query ||
+            item.title.toLowerCase().includes(query) ||
+            item.summary.toLowerCase().includes(query) ||
+            item.body.toLowerCase().includes(query)
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return {
+        announcements: filtered.map(announcementPayload),
+        counts: {
+          all: rows.length,
+          draft: rows.filter((item) => item.status === 'draft').length,
+          published: rows.filter((item) => item.status === 'published').length,
+          archived: rows.filter((item) => item.status === 'archived').length
+        },
+        categories: ANNOUNCEMENT_CATEGORIES,
+        audiences: ANNOUNCEMENT_AUDIENCES,
+        grades: ANNOUNCEMENT_GRADES,
+        note: 'Reading activity is not tracked per student. Only the announcement content and audience are stored.'
+      } as T;
+    });
+  }
+
+  if (method === 'POST' && pathname === '/admin/announcements') {
+    const admin = requireAdmin(readDb());
+    const { errors, value } = validateAnnouncement(payload);
+    if (errors.length) throw new ApiError(400, 'VALIDATION', errors[0]);
+    return updateDb((current) => {
+      const stamp = now();
+      const record: LocalAnnouncementRecord = {
+        id: nextId(current),
+        ...value,
+        publishedAt: value.status === 'published' ? stamp : null,
+        notifiedAt: null,
+        createdBy: admin.id,
+        createdAt: stamp,
+        updatedAt: stamp
+      };
+      current.announcements.push(record);
+      deliverDueAnnouncementsLocal(current);
+      return { announcement: announcementPayload(record) } as T;
+    });
+  }
+
+  const adminAnnouncementMatch = pathname.match(/^\/admin\/announcements\/(\d+)(?:\/(publish|archive))?$/);
+  if (adminAnnouncementMatch && method !== 'GET') {
+    requireAdmin(readDb());
+    const id = Number(adminAnnouncementMatch[1]);
+    const action = adminAnnouncementMatch[2];
+    if (method === 'PUT' && !action) {
+      const { errors, value } = validateAnnouncement(payload);
+      if (errors.length) throw new ApiError(400, 'VALIDATION', errors[0]);
+      return updateDb((current) => {
+        const item = current.announcements.find((row) => row.id === id);
+        if (!item) throw new ApiError(404, 'ANNOUNCEMENT_NOT_FOUND', 'Announcement not found');
+        const stamp = now();
+        const wasPublished = item.status === 'published';
+        item.title = value.title;
+        item.category = value.category;
+        item.summary = value.summary;
+        item.body = value.body;
+        item.status = value.status;
+        item.audience = value.audience;
+        item.gradeLevels = value.gradeLevels;
+        item.pinned = value.pinned;
+        item.imageUrl = value.imageUrl;
+        item.attachmentUrl = value.attachmentUrl;
+        item.links = value.links;
+        item.publishAt = value.publishAt;
+        item.publishedAt = value.status === 'published' ? item.publishedAt ?? stamp : item.publishedAt ?? null;
+        item.updatedAt = stamp;
+        if (value.status !== 'published' || !wasPublished) item.notifiedAt = null;
+        deliverDueAnnouncementsLocal(current);
+        return { announcement: announcementPayload(item) } as T;
+      });
+    }
+    if (method === 'POST' && action === 'publish') {
+      return updateDb((current) => {
+        const item = current.announcements.find((row) => row.id === id);
+        if (!item) throw new ApiError(404, 'ANNOUNCEMENT_NOT_FOUND', 'Announcement not found');
+        const stamp = now();
+        const wasPublished = item.status === 'published';
+        item.status = 'published';
+        item.publishedAt = item.publishedAt ?? stamp;
+        item.updatedAt = stamp;
+        if (!wasPublished) item.notifiedAt = null;
+        deliverDueAnnouncementsLocal(current);
+        return { announcement: announcementPayload(item) } as T;
+      });
+    }
+    if (method === 'POST' && action === 'archive') {
+      return updateDb((current) => {
+        const item = current.announcements.find((row) => row.id === id);
+        if (!item) throw new ApiError(404, 'ANNOUNCEMENT_NOT_FOUND', 'Announcement not found');
+        item.status = 'archived';
+        item.notifiedAt = null;
+        item.updatedAt = now();
+        return { announcement: announcementPayload(item) } as T;
+      });
+    }
+  }
+
   if (method !== 'GET') {
     throw new ApiError(
       403,
@@ -1900,6 +2066,39 @@ function readDbRoute<T>(
         row.dismissedAt = now();
       }
       return { ok: true } as T;
+    });
+  }
+
+  // ---- updates and announcements
+  if (route === 'GET /announcements') {
+    const user = requireUser(db);
+    return updateDb((current) => {
+      deliverDueAnnouncementsLocal(current);
+      const reader = announcementReader(current, user);
+      const visible = current.announcements
+        .filter((item) => canViewAnnouncement(item, reader))
+        .sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return String(effectiveDate(b) ?? '').localeCompare(String(effectiveDate(a) ?? ''));
+        });
+      return {
+        announcements: visible.map(announcementPayload),
+        categories: ANNOUNCEMENT_CATEGORIES,
+        note: 'Only announcements intended for your account are shown.'
+      } as T;
+    });
+  }
+
+  const announcementMatch = pathname.match(/^\/announcements\/(\d+)$/);
+  if (announcementMatch && method === 'GET') {
+    const user = requireUser(db);
+    return updateDb((current) => {
+      deliverDueAnnouncementsLocal(current);
+      const item = current.announcements.find((row) => row.id === Number(announcementMatch[1]));
+      if (!item || !canViewAnnouncement(item, announcementReader(current, user))) {
+        throw new ApiError(404, 'ANNOUNCEMENT_NOT_FOUND', 'Announcement not found');
+      }
+      return { announcement: announcementPayload(item) } as T;
     });
   }
 
