@@ -3,6 +3,22 @@
 All dates are the commit dates in this repository. There are no version tags; the
 short commit hash identifies each change.
 
+## 2026-12-15 — Real evaluation for every activity
+
+- Added rubrics for the 20 general library activities, including
+  `budget-a-school-week`, plus a derived rubric fallback from the activity's own
+  objectives, instructions and completion criteria. No activity can be approved
+  without an evaluation.
+- Replaced the old approval rule: random or off-topic text is now `Irrelevant`
+  with zero correctness credit and is returned for revision.
+- Added result classes: correct, partially correct, incorrect, irrelevant,
+  incomplete and needs review. Mandatory requirements and simple arithmetic
+  equations are checked.
+- Stored the result class, missing mandatory criteria and calculation errors in
+  the saved evaluation. The activity page shows the class and errors.
+- Added regression tests for the budget activity cases (random, incomplete,
+  wrong calculations, complete) and attachment-only review.
+
 ## 2026-12-15 — Announcements, navigation and unified guidance
 
 - Added Updates & announcements: administrator page `/admin/announcements`,

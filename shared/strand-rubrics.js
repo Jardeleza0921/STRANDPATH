@@ -10,7 +10,9 @@
  * on their own. No expected answer, answer key or competency is invented.
  */
 
-export const RUBRIC_VERSION = '1.0';
+import { tokenize } from './text-analysis.js';
+
+export const RUBRIC_VERSION = '1.1';
 export const RUBRIC_STATUS = 'draft';
 
 /**
@@ -378,12 +380,247 @@ export const ACTIVITY_RUBRICS = {
       { id: 'table', label: 'Puts the results in a table', points: 2, type: 'structure', looksFor: 'A small table of the three days', terms: ['table', 'record', 'result', 'row'] },
       { id: 'evidence', label: 'Separates evidence from feeling', points: 2, type: 'reasoning', looksFor: 'What the record shows and what it cannot prove', terms: ['cannot prove', 'shows', 'feeling', 'evidence'] }
     ]
+  },
+
+  /* ------------------------------------------- general activity library */
+  'explain-it-in-150-words': {
+    maxScore: 10,
+    criteria: [
+      { id: 'idea', label: 'Explains one idea clearly', points: 3, type: 'concept', looksFor: 'One idea from this week in your own words', terms: ['idea', 'explain', 'lesson', 'learned', 'water cycle', 'topic'] },
+      { id: 'length', label: 'Writes about 150 words', points: 3, type: 'evidence', looksFor: 'About 150 words for a classmate who missed the lesson', terms: ['150', 'word', 'paragraph', 'classmate', 'lesson'], requires: 'number' },
+      { id: 'plain', label: 'Avoids unexplained terms', points: 2, type: 'reasoning', looksFor: 'Sentences a classmate can follow without extra background', terms: ['background', 'assume', 'simple', 'plain', 'reader', 'everyday', 'example'] },
+      { id: 'revised', label: 'Revises once after reading aloud', points: 2, type: 'reasoning', looksFor: 'One sentence or more that you rewrote after checking it', terms: ['revise', 'rewrite', 'read aloud', 'again', 'improve', 'changed', 'check'] }
+    ]
+  },
+  'mini-debate-prep': {
+    maxScore: 10,
+    criteria: [
+      { id: 'reasons', label: 'Gives reasons for both sides', points: 3, type: 'concept', looksFor: 'Three one-sentence reasons for each side', terms: ['reason', 'for', 'against', 'side', 'because', 'issue'] },
+      { id: 'evidence', label: 'Supports the strongest reason with evidence', points: 3, type: 'evidence', looksFor: 'One fact, example or source for each side', terms: ['evidence', 'example', 'source', 'data', 'fact', 'survey', 'report'] },
+      { id: 'other-side', label: 'Anticipates the opposing view', points: 2, type: 'reasoning', looksFor: 'The other side stated fairly', terms: ['other side', 'opposing', 'against', 'both', 'counter', 'disagree'] },
+      { id: 'opening', label: 'Prepares a 60-second opening', points: 2, type: 'structure', looksFor: 'A spoken opening statement of about 60 seconds', terms: ['opening', 'statement', '60', 'seconds', 'spoken', 'speech'] }
+    ]
+  },
+  'weekly-problem-log': {
+    maxScore: 10,
+    criteria: [
+      { id: 'problem', label: 'Describes what happened', points: 3, type: 'concept', looksFor: 'One problem you met this week', terms: ['problem', 'happened', 'task', 'issue', 'group', 'requirement'] },
+      { id: 'facts', label: 'Separates facts from assumptions', points: 3, type: 'reasoning', looksFor: 'What you assumed and what you actually knew', terms: ['fact', 'assumption', 'assumed', 'knew', 'guessed', 'evidence'] },
+      { id: 'statement', label: 'Defines the real problem in one sentence', points: 2, type: 'concept', looksFor: 'One sentence that states the real problem', terms: ['statement', 'define', 'real problem', 'one sentence', 'actually'] },
+      { id: 'options', label: 'Lists two possible next steps', points: 2, type: 'reasoning', looksFor: 'Two options you could try next', terms: ['option', 'two', 'next step', 'possible', 'choice', 'try'] }
+    ]
+  },
+  'decision-grid': {
+    maxScore: 10,
+    criteria: [
+      { id: 'criteria', label: 'Chooses and weights three criteria', points: 3, type: 'concept', looksFor: 'Three criteria with a weight of 1–3', terms: ['criteria', 'weight', 'matter', 'score', 'importance', 'rank'], requires: 'number' },
+      { id: 'grid', label: 'Scores each option in a table', points: 2, type: 'structure', looksFor: 'A table with options scored 1–5 per criterion', terms: ['option', 'table', 'grid', 'three', 'compare', 'row'] },
+      { id: 'totals', label: 'Multiplies and totals the scores', points: 3, type: 'evidence', looksFor: 'Weighted totals that show how the choice was calculated', terms: ['total', 'multiply', 'sum', 'result', 'calculate', 'points'], requires: 'number' },
+      { id: 'reflection', label: 'Compares the result with your instinct', points: 2, type: 'reasoning', looksFor: 'Three sentences on whether the totals match your instinct', terms: ['instinct', 'match', 'surprised', 'choice', 'decide', 'gut'] }
+    ]
+  },
+  'listening-interview': {
+    maxScore: 10,
+    criteria: [
+      { id: 'open-questions', label: 'Asks open questions', points: 3, type: 'concept', looksFor: 'Questions about experience, without advice', terms: ['open question', 'what led', 'how', 'experience', 'ask', 'decision'] },
+      { id: 'three', label: 'Asks at least three questions', points: 2, type: 'structure', looksFor: 'Three open questions asked to one person', terms: ['three', '3', 'questions', 'asked', 'classmate', 'family'], requires: 'number' },
+      { id: 'no-advice', label: 'Listens without giving advice', points: 2, type: 'reasoning', looksFor: 'Says they did not give advice', terms: ['no advice', 'did not give advice', 'did not advise', 'listen', 'without advice'] },
+      { id: 'summary', label: 'Summarises and confirms the view', points: 3, type: 'reasoning', looksFor: 'A three-sentence summary checked with the person', terms: ['summary', 'summarise', 'confirm', 'understood', 'three sentences', 'correctly'] }
+    ]
+  },
+  'community-needs-survey': {
+    maxScore: 10,
+    criteria: [
+      { id: 'questions', label: 'Writes four short questions', points: 3, type: 'structure', looksFor: 'Four questions, including one you can count', terms: ['question', 'four', '4', 'count', 'short', 'answer'], requires: 'number' },
+      { id: 'responses', label: 'Records five anonymous responses', points: 3, type: 'evidence', looksFor: 'Answers from five people without names', terms: ['five', '5', 'people', 'respond', 'record', 'anonymous'], requires: 'number' },
+      { id: 'findings', label: 'Reports what the answers show', points: 2, type: 'reasoning', looksFor: 'What you found in the answers', terms: ['found', 'answer', 'result', 'most', 'common', 'said'] },
+      { id: 'limits', label: 'States what the survey cannot conclude', points: 2, type: 'reasoning', looksFor: 'A limitation and one follow-up question', terms: ['cannot conclude', 'limit', 'small sample', 'not enough', 'follow-up', 'five people'] }
+    ]
+  },
+  'twenty-minute-focus-block': {
+    maxScore: 10,
+    criteria: [
+      { id: 'block', label: 'Completes one 20-minute block', points: 3, type: 'evidence', looksFor: 'A timed 20-minute block on one task', terms: ['20', '20 minutes', 'timer', 'focus', 'block', 'phone'], requires: 'number' },
+      { id: 'task', label: 'Names the task you worked on', points: 2, type: 'concept', looksFor: 'The small task you had been avoiding', terms: ['task', 'avoid', 'chose', 'worked', 'homework', 'project'] },
+      { id: 'interruption', label: 'Identifies what interrupted you', points: 3, type: 'reasoning', looksFor: 'One sentence on what broke your concentration', terms: ['interrupt', 'distraction', 'phone', 'noticed', 'break', 'notification'] },
+      { id: 'adjustment', label: 'Plans one change for next time', points: 2, type: 'reasoning', looksFor: 'One change you will use next time', terms: ['next time', 'change', 'adjust', 'remove', 'turn off', 'plan'] }
+    ]
+  },
+  'debug-your-study-routine': {
+    maxScore: 10,
+    criteria: [
+      { id: 'subject', label: 'Names the subject and goal', points: 2, type: 'concept', looksFor: 'One subject you want to improve in', terms: ['subject', 'improve', 'month', 'goal', 'math', 'science', 'english'] },
+      { id: 'measure', label: 'Defines what improved looks like', points: 3, type: 'evidence', looksFor: 'A measurable target, such as a score or time', terms: ['measurable', 'score', 'minutes', 'percent', 'measure', 'number', 'increase'], requires: 'number' },
+      { id: 'weeks', label: 'Splits the goal into four weekly steps', points: 3, type: 'structure', looksFor: 'Four weekly steps', terms: ['week', 'four', '4', 'step', 'week 1', 'week 2'], requires: 'number' },
+      { id: 'obstacles', label: 'Plans for one obstacle per week', points: 2, type: 'reasoning', looksFor: 'One obstacle and the response for each week', terms: ['obstacle', 'response', 'when', 'if', 'missed', 'plan', 'distraction'] }
+    ]
+  },
+  'one-page-profile-site': {
+    maxScore: 10,
+    criteria: [
+      { id: 'html', label: 'Builds the page with HTML structure', points: 3, type: 'evidence', looksFor: 'A heading, a paragraph and a list of three skills', terms: ['html', 'heading', 'paragraph', 'list', 'skill', 'tag', 'file'] },
+      { id: 'css', label: 'Adds CSS for spacing and colour', points: 2, type: 'evidence', looksFor: 'Readable spacing and one accent colour', terms: ['css', 'colour', 'color', 'spacing', 'style', 'font', 'background'] },
+      { id: 'browser', label: 'Checks the page in a browser', points: 3, type: 'evidence', looksFor: 'A browser check at phone width', terms: ['browser', 'phone width', 'test', 'open', 'check', 'mobile', 'device'] },
+      { id: 'fix', label: 'Records one problem and its fix', points: 2, type: 'reasoning', looksFor: 'One problem you fixed and how', terms: ['problem', 'fix', 'how', 'troubleshoot', 'overflow', 'solved', 'margin'] }
+    ]
+  },
+  'trace-a-web-request': {
+    maxScore: 10,
+    criteria: [
+      { id: 'requests', label: 'Records the first three requests', points: 3, type: 'evidence', looksFor: 'Three requests and their status codes', terms: ['request', 'status', 'network', 'server', 'file', 'reload'], requires: 'number' },
+      { id: 'longest', label: 'Finds the file that took longest', points: 2, type: 'evidence', looksFor: 'One file with the longest load time', terms: ['longest', 'slowest', 'time', 'load', 'took', 'size'] },
+      { id: 'cycle', label: 'Explains the request and response', points: 3, type: 'reasoning', looksFor: 'The browser asking and the server answering', terms: ['browser', 'server', 'response', 'page', 'own words', 'happened', 'send'] },
+      { id: 'explanation', label: 'Writes a five-sentence explanation', points: 2, type: 'structure', looksFor: 'Five sentences in your own words', terms: ['five', '5', 'sentence', 'explain', 'devtools', 'developer tools'], requires: 'number' }
+    ]
+  },
+  'real-dataset': {
+    maxScore: 10,
+    criteria: [
+      { id: 'summary', label: 'Summarises the data', points: 3, type: 'evidence', looksFor: 'Average, highest and lowest values', terms: ['average', 'mean', 'highest', 'lowest', 'total', 'value'], requires: 'number' },
+      { id: 'chart', label: 'Makes one chart', points: 2, type: 'evidence', looksFor: 'A chart of the data by hand or in a spreadsheet', terms: ['chart', 'graph', 'plot', 'spreadsheet', 'table', 'bar'] },
+      { id: 'source', label: 'Names the dataset', points: 2, type: 'concept', looksFor: 'The public dataset you used', terms: ['dataset', 'data', 'source', 'enrolment', 'weather', 'price', 'public'] },
+      { id: 'limits', label: 'States what the data cannot tell you', points: 3, type: 'reasoning', looksFor: 'Two sentences on the limits of the data', terms: ['cannot tell', 'limit', 'does not show', 'not enough', 'sample', 'affected', 'collect'] }
+    ]
+  },
+  'budget-a-school-week': {
+    maxScore: 10,
+    criteria: [
+      { id: 'plan', label: 'Estimates spending for the school week', points: 3, type: 'concept', mandatory: true, looksFor: 'A plan for transport, food and materials', terms: ['plan', 'estimate', 'budget', 'transport', 'food', 'materials', 'allowance', 'fare', 'planned'] },
+      { id: 'actuals', label: 'Records actual amounts for five days', points: 3, type: 'evidence', mandatory: true, requires: 'number', looksFor: 'Actual spending for five separate days', terms: ['day', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'actual', 'spent'] },
+      { id: 'compare', label: 'Compares planned and actual costs in a table', points: 2, type: 'structure', mandatory: true, looksFor: 'A table that puts the plan beside the actual amounts', terms: ['table', 'compare', 'comparison', 'plan', 'actual', 'difference', 'total', 'planned'] },
+      { id: 'explain', label: 'Explains the biggest difference', points: 2, type: 'reasoning', mandatory: true, looksFor: 'One sentence on the biggest difference and why it happened', terms: ['biggest', 'difference', 'because', 'why', 'higher', 'more', 'happened'] }
+    ]
+  },
+  'ten-sketch-week': {
+    maxScore: 10,
+    criteria: [
+      { id: 'ten', label: 'Makes ten rough pieces across five days', points: 3, type: 'evidence', looksFor: 'Ten quick sketches or phrases, two per day for five days', terms: ['ten', '10', 'five', '5', 'day', 'sketch', 'phrase'], requires: 'number' },
+      { id: 'quick', label: 'Keeps each piece short and unerased', points: 2, type: 'evidence', looksFor: 'Each piece under five minutes without erasing', terms: ['minute', 'quick', 'do not erase', 'rough', 'draft', 'five minutes'], requires: 'number' },
+      { id: 'chosen', label: 'Chooses one piece to develop', points: 3, type: 'reasoning', looksFor: 'One chosen piece and three sentences on why it interests you', terms: ['choose', 'chosen', 'develop', 'interest', 'because', 'three sentences', 'one'] },
+      { id: 'habit', label: 'Records the five-day habit', points: 2, type: 'structure', looksFor: 'A record of the days you practised', terms: ['day', 'week', 'habit', 'practise', 'practice', 'record'] }
+    ]
+  },
+  'redesign-a-school-poster': {
+    maxScore: 10,
+    criteria: [
+      { id: 'message', label: 'Names the message and reader', points: 2, type: 'concept', looksFor: 'The poster’s message and intended reader', terms: ['message', 'reader', 'audience', 'announcement', 'who', 'intended'] },
+      { id: 'hierarchy', label: 'Uses one clear headline and contrast', points: 3, type: 'evidence', looksFor: 'One headline, one supporting detail and a visible action', terms: ['headline', 'contrast', 'hierarchy', 'action', 'supporting', 'detail', 'clear'] },
+      { id: 'critique', label: 'Records one person’s critique', points: 3, type: 'evidence', looksFor: 'What your reader noticed first', terms: ['critique', 'feedback', 'noticed', 'first', 'asked', 'reader', 'comment'] },
+      { id: 'revised', label: 'Revises the poster once', points: 2, type: 'reasoning', looksFor: 'A before and after version with the change explained', terms: ['revise', 'revision', 'before', 'after', 'change', 'version', 'second'] }
+    ]
+  },
+  'cost-it-out': {
+    maxScore: 10,
+    criteria: [
+      { id: 'unit-cost', label: 'Lists the cost of one unit', points: 3, type: 'evidence', looksFor: 'Materials or time costs for one unit', terms: ['cost', 'unit', 'material', 'ingredient', 'package', 'per unit'], requires: 'number' },
+      { id: 'price', label: 'Sets a price', points: 2, type: 'concept', looksFor: 'The price you would charge', terms: ['price', 'sell', 'charge', 'peso', 'each'] },
+      { id: 'margin', label: 'Calculates the margin per unit', points: 3, type: 'reasoning', looksFor: 'Price minus cost gives the margin', terms: ['margin', 'profit', 'minus', 'difference', 'calculat'], requires: 'number' },
+      { id: 'break-even', label: 'Calculates how many units cover one week', points: 2, type: 'reasoning', looksFor: 'The number of units needed to cover the week’s costs', terms: ['break even', 'break-even', 'units', 'cover', 'week', 'sell', 'need'], requires: 'number' }
+    ]
+  },
+  'map-a-school-event': {
+    maxScore: 10,
+    criteria: [
+      { id: 'tasks', label: 'Lists tasks before, during and after', points: 3, type: 'structure', looksFor: 'Tasks for each stage of the event', terms: ['task', 'before', 'during', 'after', 'event', 'list'] },
+      { id: 'owners', label: 'Assigns an owner to each task', points: 2, type: 'structure', looksFor: 'A named owner for each task', terms: ['owner', 'assign', 'responsible', 'who', 'person', 'group'] },
+      { id: 'order', label: 'Puts the tasks in order', points: 2, type: 'structure', looksFor: 'Tasks sequenced in the order they must happen', terms: ['order', 'sequence', 'first', 'then', 'next', 'timeline'] },
+      { id: 'risk', label: 'Names the riskiest step and a backup', points: 3, type: 'reasoning', looksFor: 'One task most likely to fail and the backup plan', terms: ['risk', 'riskiest', 'fail', 'backup', 'plan b', 'if', 'problem'] }
+    ]
+  },
+  'skill-practice-log': {
+    maxScore: 10,
+    criteria: [
+      { id: 'sessions', label: 'Logs three practice sessions', points: 3, type: 'evidence', looksFor: 'Three dated sessions of about 10 minutes', terms: ['session', 'three', '3', 'practise', 'practice', 'day', 'log'], requires: 'number' },
+      { id: 'notes', label: 'Notes what improved each time', points: 3, type: 'reasoning', looksFor: 'What you tried, what improved and what still feels awkward', terms: ['tried', 'improved', 'awkward', 'better', 'note', 'tried', 'each'] },
+      { id: 'correction', label: 'Asks for one correction', points: 2, type: 'evidence', looksFor: 'Feedback from someone experienced', terms: ['correction', 'feedback', 'experienced', 'asked', 'teacher', 'advice'] },
+      { id: 'applied', label: 'Applies the feedback', points: 2, type: 'reasoning', looksFor: 'What changed after the correction', terms: ['applied', 'changed', 'next', 'after', 'used', 'again'] }
+    ]
+  },
+  'assemble-and-test': {
+    maxScore: 10,
+    criteria: [
+      { id: 'procedure', label: 'Follows the procedure safely', points: 3, type: 'structure', looksFor: 'The steps read and the safety points noted', terms: ['procedure', 'step', 'safety', 'safe', 'read', 'follow', 'setup'] },
+      { id: 'built', label: 'Assembles or performs the task', points: 3, type: 'evidence', looksFor: 'A completed build or routine', terms: ['built', 'assembled', 'assembl', 'completed', 'made', 'performed', 'lamp', 'circuit'] },
+      { id: 'tested', label: 'Tests the result', points: 2, type: 'evidence', looksFor: 'A test against the stated criteria', terms: ['test', 'tested', 'result', 'check', 'criteria', 'verified', 'worked'] },
+      { id: 'limits', label: 'Says what was verified and what was not', points: 2, type: 'reasoning', looksFor: 'Three sentences on what you verified and what you could not', terms: ['verified', 'could not', 'not sure', 'unable', 'limit', 'checked', 'what'] }
+    ]
+  },
+  'ask-a-testable-question': {
+    maxScore: 10,
+    criteria: [
+      { id: 'questions', label: 'Writes three curious questions', points: 3, type: 'concept', looksFor: 'Three questions you want to answer', terms: ['question', 'three', '3', 'curious', 'wonder'], requires: 'number' },
+      { id: 'testable', label: 'Decides which can be answered with evidence', points: 2, type: 'reasoning', looksFor: 'A note on whether each question can be tested', terms: ['testable', 'evidence', 'answer', 'collect', 'measure', 'cannot'] },
+      { id: 'rewrite', label: 'Rewrites one as a testable question', points: 3, type: 'concept', looksFor: 'One rewritten question with a measurable outcome', terms: ['rewrite', 'testable', 'measurable', 'does changing', 'outcome', 'affect'] },
+      { id: 'variables', label: 'Names the changed and measured variables', points: 2, type: 'reasoning', looksFor: 'What you would change and what you would measure', terms: ['variable', 'change', 'measure', 'keep the same', 'control', 'compare'] }
+    ]
+  },
+  'mini-experiment-writeup': {
+    maxScore: 10,
+    criteria: [
+      { id: 'method', label: 'Records the method and what stayed the same', points: 3, type: 'structure', looksFor: 'The steps you used and what you kept the same', terms: ['method', 'step', 'same', 'control', 'keep', 'procedure', 'comparison'] },
+      { id: 'table', label: 'Presents the results in a table', points: 3, type: 'evidence', looksFor: 'A results table with your measurements', terms: ['table', 'result', 'record', 'trial', 'measure', 'data', 'row'], requires: 'number' },
+      { id: 'conclusion', label: 'Writes a conclusion from the evidence', points: 2, type: 'reasoning', looksFor: 'What the results show', terms: ['conclusion', 'result', 'show', 'because', 'evidence', 'increase', 'decrease'] },
+      { id: 'limitations', label: 'Writes a separate limitations paragraph', points: 2, type: 'reasoning', looksFor: 'What could have affected the result', terms: ['limit', 'affect', 'error', 'could have', 'not sure', 'variable', 'problem'] }
+    ]
   }
 };
 
-/** Rubric for an activity slug, or null when none is configured. */
-export function rubricFor(slug) {
-  return ACTIVITY_RUBRICS[slug] ?? null;
+/** Unique content terms from an activity text. */
+function termsFrom(text, limit = 8) {
+  const seen = new Set();
+  const out = [];
+  for (const token of tokenize(text)) {
+    if (/^\d+$/.test(token) || token.length < 3) continue;
+    if (seen.has(token)) continue;
+    seen.add(token);
+    out.push(token);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * Rubric derived from an activity's own objectives, instructions and completion
+ * criteria. It is used only when no explicit rubric exists, so a new activity
+ * can never be approved without being checked.
+ */
+export function derivedRubricFor(activity) {
+  if (!activity) return null;
+  const objectives = Array.isArray(activity.objectives) ? activity.objectives : [];
+  const rows = [
+    {
+      id: 'objectives',
+      label: 'Addresses the activity objectives',
+      points: 4,
+      type: 'concept',
+      looksFor: objectives.join('; ') || activity.title || 'The activity objective',
+      terms: termsFrom(objectives.join(' '))
+    },
+    {
+      id: 'instructions',
+      label: 'Follows the activity instructions',
+      points: 4,
+      type: 'structure',
+      looksFor: 'The steps written in the activity instructions',
+      terms: termsFrom(activity.instructions ?? '')
+    },
+    {
+      id: 'completion',
+      label: 'Provides the required work',
+      points: 2,
+      type: 'evidence',
+      looksFor: activity.completionCriteria || 'The completion requirements',
+      terms: termsFrom(activity.completionCriteria ?? '')
+    }
+  ];
+  if (!rows.every((row) => row.terms.length > 0)) return null;
+  return { maxScore: 10, criteria: rows };
+}
+
+/** Rubric for an activity. Falls back to a rubric built from the activity when
+ * no explicit rubric is registered. */
+export function rubricFor(slug, activity = null) {
+  return ACTIVITY_RUBRICS[slug] ?? derivedRubricFor(activity);
 }
 
 export function strandProfile(slug) {

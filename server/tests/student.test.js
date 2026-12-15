@@ -139,6 +139,85 @@ test('evaluation saves criterion weights, evidence, status and honest failures',
   assert.equal(irrelevant.status, 'needs_revision');
 });
 
+/* ------------------------------------------- budget-a-school-week regression */
+
+const budget = ACTIVITIES.find((row) => row.slug === 'budget-a-school-week');
+
+function budgetResult(answer) {
+  return evaluateSubmission({ answer, activity: budget, strand: null });
+}
+
+test('random text for Budget a school week is Irrelevant with zero credit and is not approved', () => {
+  const result = budgetResult('asdkj qwe zxc lorem ipsum dolor sit amet xyzzy plugh frobnitz quux blargh');
+  assert.equal(result.status, 'needs_revision');
+  assert.equal(result.evaluation.classification, 'irrelevant');
+  assert.equal(result.evaluation.score, 0);
+  assert.equal(result.evaluation.percent, 0);
+  assert.match(result.feedback, /irrelevant/i);
+  assert.match(result.feedback, /revise/i);
+  assert.ok(!/Automatically checked against.*completion requirements/i.test(result.feedback));
+});
+
+test('long irrelevant text and empty text are not approved either', () => {
+  const long = budgetResult(
+    'I had a very good weekend with my friends. We watched a movie and ate snacks and talked about many things that happened last week at home. It was fun and relaxing and we want to do it again soon.'
+  );
+  assert.equal(long.status, 'needs_revision');
+  assert.equal(long.evaluation.classification, 'irrelevant');
+  assert.equal(long.evaluation.score, 0);
+  const empty = budgetResult('');
+  assert.equal(empty.status, 'needs_revision');
+});
+
+test('a relevant budget without a comparison table is Incomplete and keeps only partial credit', () => {
+  const result = budgetResult(
+    'My plan for the school week is 50 pesos for transport, 100 pesos for food, and 30 pesos for materials. On Monday I spent 45 on fare and 95 on food. On Tuesday I spent 50 and 100. On Wednesday I spent 50 and 90. On Thursday I spent 50 and 100. On Friday I spent 50 and 110.'
+  );
+  assert.equal(result.status, 'needs_revision');
+  assert.equal(result.evaluation.classification, 'incomplete');
+  assert.ok(result.evaluation.score > 0 && result.evaluation.score < result.evaluation.maxScore);
+  assert.ok(result.evaluation.mandatoryMissing.some((label) => /table/i.test(label)));
+  assert.match(result.feedback, /still required/i);
+});
+
+test('a relevant budget with wrong calculations is Incorrect and explains the error', () => {
+  const result = budgetResult(
+    'Plan: transport 50, food 100 per day, materials 30. Actual: Monday 40 + 25 = 70, Tuesday 45 + 20 = 70. I spent 40 on fare and 100 on food from Monday to Friday. Comparison table: plan versus actual shows food was higher. The biggest difference was food because I bought snacks.'
+  );
+  assert.equal(result.status, 'needs_revision');
+  assert.equal(result.evaluation.classification, 'incorrect');
+  assert.ok(result.evaluation.calculationErrors.length >= 1);
+  assert.match(result.feedback, /check these calculations/i);
+  assert.ok(result.evaluation.score < result.evaluation.maxScore);
+});
+
+test('a complete budget is Correct and is approved with criterion-level feedback', () => {
+  const result = budgetResult(
+    'My plan for one school week: transport 50 pesos, food 100 pesos, and materials 30 pesos, for a total plan of 180 pesos. Actual amounts: Monday transport 45, food 100; Tuesday transport 50, food 95; Wednesday transport 45, food 110; Thursday transport 50, food 90; Friday transport 50, food 105. My comparison table shows a plan total of 900 and an actual total of 885. The biggest difference was on Wednesday because I bought extra food for a group project.'
+  );
+  assert.equal(result.status, 'approved');
+  assert.equal(result.evaluation.classification, 'correct');
+  assert.equal(result.evaluation.mandatoryMissing.length, 0);
+  assert.equal(result.evaluation.criteria.reduce((sum, row) => sum + row.weight, 0), 100);
+  assert.ok(result.evaluation.strengths.length >= 1);
+});
+
+test('every activity in the library has an evaluation rubric and an attachment-only answer needs review', () => {
+  for (const activity of ACTIVITIES) {
+    const result = evaluateSubmission({
+      answer: 'The work for this activity is inside the file I attached to this submission.',
+      attachment: { name: 'evidence.pdf', type: 'application/pdf', size: 1200 },
+      check: activity.check ?? null,
+      responses: activity.check ? activity.check.map((question) => question.answer) : [],
+      activity,
+      strand: activity.strand ?? null
+    });
+    assert.ok(result.evaluation, `${activity.slug} must have a rubric`);
+    assert.ok(result.evaluation.criteria.length > 0, `${activity.slug} needs criteria`);
+    assert.equal(result.status, 'needs_revision', `${activity.slug} cannot be approved from a file name alone`);
+  }
+});
+
 /* ------------------------------------------------ real submission workflow */
 
 let student;
@@ -149,7 +228,7 @@ let programmeActivity;
 test('submission saves a rubric score, evaluation history and programme score summary', async () => {
   student = await registerStudent('score@student.local', 'Grade 8');
   programme = await prepareProgram(student.client, 'ict', 'Grade 8');
-  programmeActivity = programme.activities[0];
+  programmeActivity = programme.activities.find((row) => row.slug === 'ict-static-page') ?? programme.activities[0];
   const responses = programmeActivity.check ? programmeActivity.check.map((q) => q.answer) : [];
   const submit = await student.client.request('POST', `/api/program-activities/${programmeActivity.id}/submit`, {
     answer:

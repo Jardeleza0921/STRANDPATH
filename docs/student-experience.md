@@ -21,12 +21,15 @@ stay separate.
 
 ## Improvement Programme scoring
 
-Every strand activity has a rubric in `shared/strand-rubrics.js`. Each
-criterion has points; the points become an explicit percentage weight and the
-weights total 100%. The local evaluator in `shared/evaluation.js` uses classical
-text analysis: normalisation, stemming, phrase coverage, relevance and simple
-evidence signals. It does not use a machine-learning model or an external AI
-service.
+Every activity in the library has an explicit rubric in
+`shared/strand-rubrics.js` (51 activities, including `budget-a-school-week`).
+Each criterion has points; the points become an explicit percentage weight and
+the weights total 100%. A new activity without an explicit rubric gets a rubric
+built from its own objectives, instructions and completion criteria, so it can
+never be approved without being checked. The local evaluator in
+`shared/evaluation.js` uses classical text analysis: normalisation, stemming,
+phrase coverage, relevance and simple evidence signals. It does not use a
+machine-learning model or an external AI service.
 
 Each submission saves:
 
@@ -34,6 +37,10 @@ Each submission saves:
 - Criterion scores with weight, status, matched terms and an evidence quote.
 - Strengths, missing concepts, specific next steps and a confidence value.
 - Evaluation status: `evaluated`, `requires_review` or `failed`.
+- Result class: `correct`, `partially_correct`, `incorrect`, `irrelevant`,
+  `incomplete` or `needs_review`.
+- Mandatory missing criteria and any arithmetic errors found in explicit
+  equations (for example `40 + 25 = 70` is flagged as wrong).
 - Evaluator version, rubric version and evaluation time.
 
 Evaluation history is append-only in the `activity_evaluation_history` table.
@@ -51,9 +58,21 @@ A later attempt never overwrites an earlier snapshot.
 
 ### Completion versus score
 
+Submitting valid work is not the same as passing the content check. An answer
+is approved only when its result class is `correct` or `partially_correct`, its
+rubric score is at least 60%, no mandatory requirement is missing and no stated
+calculation is wrong. An irrelevant answer earns zero correctness credit and is
+never approved. An incomplete or incorrect answer keeps its partial credit,
+gets specific feedback and stays open for revision.
+
 An approved activity counts toward programme progress. The score is an
 advisory rubric reading, not a final grade. Pending and failed checks are never
 counted as a zero score.
+
+The regression case for `budget-a-school-week` is covered in
+`server/tests/student.test.js`: random text is `irrelevant` at 0/10, a budget
+without a comparison table is `incomplete`, a budget with wrong sums is
+`incorrect`, and a complete budget is `correct` and approved.
 
 ## Profile and Profile Settings
 

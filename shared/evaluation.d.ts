@@ -3,6 +3,16 @@ export const PASS_SCORE: number;
 export const CONFIDENCE_FLOOR: number;
 export const RELEVANCE_FLOOR: number;
 export const EVALUATION_VERSION: string;
+export const CLASSIFICATIONS: Record<string, string>;
+export function findCalculationErrors(answer: string): string[];
+
+export type EvaluationClassification =
+  | 'correct'
+  | 'partially_correct'
+  | 'incorrect'
+  | 'irrelevant'
+  | 'incomplete'
+  | 'needs_review';
 
 export interface EvaluatedCriterion {
   id: string;
@@ -17,6 +27,7 @@ export interface EvaluatedCriterion {
   evidence?: string | null;
   required: boolean;
   requirementMet: boolean;
+  mandatory?: boolean;
 }
 
 export interface StrandEvaluationResult {
@@ -32,6 +43,9 @@ export interface StrandEvaluationResult {
   percent: number;
   relevance: number;
   confidence: number;
+  classification: EvaluationClassification;
+  calculationErrors: string[];
+  mandatoryMissing: string[];
   reviewRequired: boolean;
   reviewReasons: string[];
   strengths: string[];

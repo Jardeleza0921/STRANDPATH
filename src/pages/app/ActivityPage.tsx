@@ -515,6 +515,24 @@ const EVALUATION_STATUS_LABEL: Record<string, string> = {
   not_evaluated: 'No rubric for this activity'
 };
 
+const CLASSIFICATION_LABEL: Record<string, string> = {
+  correct: 'Correct',
+  partially_correct: 'Partially correct',
+  incorrect: 'Incorrect',
+  irrelevant: 'Irrelevant',
+  incomplete: 'Incomplete',
+  needs_review: 'Needs review'
+};
+
+const CLASSIFICATION_STYLE: Record<string, string> = {
+  correct: 'border-success/30 bg-success-soft text-success',
+  partially_correct: 'border-warn/30 bg-warn-soft text-warn',
+  incorrect: 'border-danger/30 bg-danger-soft text-danger',
+  irrelevant: 'border-danger/30 bg-danger-soft text-danger',
+  incomplete: 'border-warn/30 bg-warn-soft text-warn',
+  needs_review: 'border-line bg-canvas text-muted'
+};
+
 /**
  * Criteria-level result of the built-in evaluator. Deliberately labelled as
  * local text analysis, not AI, and never presented as a final grade.
@@ -528,6 +546,7 @@ function EvaluationPanel({
 }) {
   const status = evaluation.evaluationStatus ?? (evaluation.reviewRequired ? 'requires_review' : 'evaluated');
   const failed = status === 'failed';
+  const calculationErrors = evaluation.calculationErrors ?? [];
   return (
     <Card className="mt-5 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -555,10 +574,31 @@ function EvaluationPanel({
         )}
       </div>
 
+      {evaluation.classification && !failed && (
+        <p
+          className={`mt-3 inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${
+            CLASSIFICATION_STYLE[evaluation.classification] ?? 'border-line bg-canvas text-muted'
+          }`}
+        >
+          Result: {CLASSIFICATION_LABEL[evaluation.classification] ?? evaluation.classification}
+        </p>
+      )}
+
       {failed && (
         <p className="mt-3 text-[12.5px] leading-relaxed text-warn">
           {evaluation.reviewReasons[0] ?? 'The automatic check could not read this work.'} Your answer is saved.
         </p>
+      )}
+
+      {!failed && calculationErrors.length > 0 && (
+        <div className="mt-3 rounded-md border border-danger/30 bg-danger-soft px-4 py-3">
+          <h3 className="text-[12.5px] font-semibold text-danger">Calculations to check</h3>
+          <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-ink">
+            {calculationErrors.map((item) => (
+              <li key={item}>• {item}</li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {!failed && evaluation.criteria.length > 0 && (

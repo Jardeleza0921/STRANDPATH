@@ -343,11 +343,15 @@ export interface StrandEvaluation {
     evidence?: string | null;
     required: boolean;
     requirementMet: boolean;
+    mandatory?: boolean;
   }[];
   score: number;
   maxScore: number;
   percent: number;
   relevance: number;
+  classification?: 'correct' | 'partially_correct' | 'incorrect' | 'irrelevant' | 'incomplete' | 'needs_review';
+  calculationErrors?: string[];
+  mandatoryMissing?: string[];
   confidence: number;
   reviewRequired: boolean;
   reviewReasons: string[];

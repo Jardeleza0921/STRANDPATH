@@ -86,7 +86,7 @@ const cases = [
     name: 'STEM: incomplete answer (question only)',
     slug: 'stem-data-notebook',
     answer: 'I measured the temperature in our room for three days and wrote the numbers down each morning and afternoon.',
-    status: 'approved',
+    status: 'needs_revision',
     maxScore: 7
   },
   {
@@ -101,7 +101,7 @@ const cases = [
     name: 'ABM: partial answer, price without cost',
     slug: 'abm-unit-economics',
     answer: 'I chose to sell cookies at 25 pesos each because other students sell at that price and it feels fair.',
-    status: 'approved',
+    status: 'needs_revision',
     maxScore: 5
   },
   {
@@ -175,15 +175,16 @@ const cases = [
     slug: 'ad-sketchbook-week',
     answer: 'My seven sketches are in the attached PDF.',
     attachment: { name: 'sketchbook.pdf', type: 'application/pdf', size: 1200, data: 'data:application/pdf;base64,AAAA' },
-    status: 'approved'
+    status: 'needs_revision',
+    maxScore: 5
   },
   {
-    name: 'No rubric: generic activity keeps the old rule',
+    name: 'Fallback rubric checks a general library activity',
     slug: 'explain-it-in-150-words',
     answer:
       'I explained the water cycle in 150 words for a younger student. I used evaporation, condensation and rain, and I gave one everyday example for each idea.',
     status: 'approved',
-    evaluation: null
+    minScore: 6
   }
 ];
 

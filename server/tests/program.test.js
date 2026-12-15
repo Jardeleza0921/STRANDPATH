@@ -8,7 +8,19 @@ import { openDb } from '../db.js';
 import { seed } from '../seed.js';
 import { createApp } from '../app.js';
 import { ACTIVITIES, STRANDS } from '../../shared/content.js';
+import { ACTIVITY_RUBRICS } from '../../shared/strand-rubrics.js';
 import { calculateProgress } from '../../shared/program.js';
+
+/** A complete answer that shows every criterion of an activity's rubric. */
+function completeAnswer(activity) {
+  const rubric = ACTIVITY_RUBRICS[activity.slug];
+  if (!rubric) return `${activity.title} is finished and recorded in my notebook.`;
+  const terms = [...new Set(rubric.criteria.flatMap((row) => row.terms))].slice(0, 12);
+  return (
+    `${activity.title}. ${rubric.criteria.map((row) => row.looksFor).join('. ')}. ` +
+    `I recorded 3 checks and 10 cm, because the table shows the result. Keywords: ${terms.join(', ')}.`
+  );
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-program-'));
 const db = openDb(join(dir, 'program.db'));
@@ -344,7 +356,7 @@ test('approved work counts toward completion and issues a verifiable certificate
   for (const activity of live.activities) {
     if (activity.status === 'completed') continue;
     const res = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
-      answer: `Completed ${activity.title} with concrete evidence, reviewed it, and recorded what I would change next time.`,
+      answer: completeAnswer(activity),
       responses: activity.check ? activity.check.map((question) => question.answer) : []
     });
     assert.equal(res.status, 200);
