@@ -3,6 +3,21 @@
 All dates are the commit dates in this repository. There are no version tags; the
 short commit hash identifies each change.
 
+## 2026-12-15 — Announcements, navigation and unified guidance
+
+- Added Updates & announcements: administrator page `/admin/announcements`,
+  student page `/app/announcements`, audience targeting enforced by the backend,
+  scheduling, pinning, archiving and one notification per publish.
+- Admin sidebar no longer has a Student View shortcut. Navigation is grouped into
+  Overview, Student engagement, Learning content, Communication and System
+  administration.
+- Both navigation panels start with every section collapsed. A section opens only
+  when selected and collapses again when the panel closes.
+- Added a mobile notification dropdown with read, mark all read and dismiss.
+- `/app/assistance` and `/app/coach` now redirect to the single guidance
+  assistant at `/app/guidance`.
+- Student dashboard shows the latest or pinned announcement.
+
 ## 2026-12-14 — Repository presentation
 
 - Rewrote the README as a six-area portal: Overview, Developments, Tools, Contents,

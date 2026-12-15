@@ -18,6 +18,9 @@ The same modules run in the browser (static GitHub Pages build) and in the Node
 API. The interface calls the modules directly, so the static deployment keeps a
 working agent without a server.
 
+`/app/guidance` is the single guidance assistant. The older `/app/assistance`
+and `/app/coach` links redirect there.
+
 ## Model details
 
 - Architecture: Naive Bayes classifier plus BM25 retrieval. No neural network,

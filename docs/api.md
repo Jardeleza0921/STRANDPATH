@@ -77,6 +77,8 @@ request shapes in the browser and needs no server. All routes return JSON.
 | GET | `/api/support/tickets` | Own support tickets |
 | POST | `/api/support/tickets` | Open a ticket |
 | POST | `/api/support/tickets/:id/messages` | Add a message |
+| GET | `/api/announcements` | Published announcements intended for the signed-in account |
+| GET | `/api/announcements/:id` | One announcement if its audience includes the account (otherwise `404`) |
 | POST | `/api/agent/ask` | Ask the local guidance agent (≤ 500 characters) |
 
 ## Administrator routes
@@ -107,6 +109,10 @@ Require an administrator session. No route returns an individual student record.
 | PATCH | `/api/admin/tickets/:id` | Change status or assignment |
 | POST | `/api/admin/tickets/:id/messages` | Staff reply |
 | GET/PUT | `/api/admin/settings` | Completion requirements and settings |
+| GET/POST | `/api/admin/announcements` | List (filter `status`, `category`, `q`) or create an announcement |
+| PUT | `/api/admin/announcements/:id` | Edit an announcement |
+| POST | `/api/admin/announcements/:id/publish` | Publish or schedule an announcement |
+| POST | `/api/admin/announcements/:id/archive` | Archive an announcement |
 
 ## Example
 

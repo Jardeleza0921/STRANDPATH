@@ -49,6 +49,7 @@ Start with [What STRANDPATH is](docs/about.md) or go straight to [installation](
 | ✅ Completed | Assessment engine, results, guidance, development programme, private growth record, certificates, notifications, admin aggregate dashboards |
 | ✅ Completed | Strengthened SHS curriculum reference and SY 2026–2027 transition rules |
 | ✅ Completed | 38-record career directory and local guidance agent (no external AI) |
+| ✅ Completed | Updates & announcements, collapsed tree navigation, mobile notification menu |
 | 🔄 In progress | Repository presentation and documentation (this phase) |
 | 🧭 Planned | Reviewer workflow, admin content editing, deeper curriculum competencies |
 | 🗑️ Deprecated | Guidance Staff role; use of the seven strands as the official SHS structure |

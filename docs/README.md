@@ -17,6 +17,7 @@ portal; this folder holds the detail.
 | --- | --- |
 | [Student guide](user-guide.md) | Grades 6–9 students |
 | [Administrator guide](admin-guide.md) | Administrators |
+| [Updates and announcements](announcements.md) | How announcements are written, targeted, published and read |
 | [Privacy and records](privacy.md) | Students, parents, administrators, reviewers |
 
 ## Curriculum and careers

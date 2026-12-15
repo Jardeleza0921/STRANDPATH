@@ -70,6 +70,14 @@ The knowledge base page reports:
 It is **read-only**. Create, edit, archive, import and reviewer approval are not
 implemented. Records are marked `curated`, not reviewer-approved.
 
+## Updates & announcements
+
+Open **Updates & announcements** in the administrator sidebar. From there you
+can create, preview, edit, publish, schedule, pin and archive announcements for
+all users, students, administrators or selected grade levels. Publishing sends
+one notification to each intended reader. See
+[updates and announcements](announcements.md).
+
 ## Routine checks
 
 - After a curriculum change, confirm the source and run `npm run test:agent`.
