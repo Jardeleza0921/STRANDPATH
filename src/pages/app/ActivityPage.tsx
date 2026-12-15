@@ -54,6 +54,8 @@ export function ActivityPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [alternativeMessage, setAlternativeMessage] = useState<string | null>(null);
+  const [retryBusy, setRetryBusy] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   const apply = (data: ActivityResponse) => {
@@ -148,12 +150,15 @@ export function ActivityPage() {
       }>(`/program-activities/${id}/${mode}`, body);
       setSubmission(data.submission);
       setConfirming(false);
+      const evaluated = data.evaluation;
       setMessage(
         mode === 'draft'
-          ? 'Draft saved. It does not count as complete until you submit it and it passes the automatic completion check.'
+          ? 'Draft saved. It does not count as complete until you submit it and it passes the automatic check.'
           : data.status === 'approved'
-            ? `${data.checkFeedback ? `${data.checkFeedback} ` : ''}Approved by the automatic completion check. It now counts toward your progress.`
-            : `${data.checkFeedback ? `${data.checkFeedback} ` : ''}Returned for revision. Read the check feedback, revise your work and resubmit.`
+            ? `Approved by the automatic check${evaluated ? ` with ${evaluated.score}/${evaluated.maxScore} (${evaluated.percent}%)` : ''}. It now counts toward your progress.`
+            : evaluated?.evaluationStatus === 'failed'
+              ? 'The automatic check could not run. Your work is saved. Use Try the automatic check again.'
+              : 'Returned for revision. Read the criterion feedback, revise your work and resubmit.'
       );
       const refreshed = await api.get<ActivityResponse>(`/program-activities/${id}`);
       apply(refreshed);
@@ -161,6 +166,37 @@ export function ActivityPage() {
       setActionError(errorMessage(err));
     } finally {
       setBusy(null);
+    }
+  };
+
+  const retryEvaluation = async () => {
+    setRetryBusy(true);
+    setActionError(null);
+    setMessage(null);
+    try {
+      await api.post(`/program-activities/${id}/retry-evaluation`);
+      const refreshed = await api.get<ActivityResponse>(`/program-activities/${id}`);
+      apply(refreshed);
+      setMessage('The automatic check ran again on your saved work.');
+    } catch (err) {
+      setActionError(errorMessage(err));
+    } finally {
+      setRetryBusy(false);
+    }
+  };
+
+  const requestTeacherReview = async () => {
+    setReviewMessage(null);
+    try {
+      await api.post('/support/tickets', {
+        subject: `Teacher review request: ${activity.title}`,
+        category: 'improvement-programme',
+        message: `Please review my saved work for "${activity.title}". The automatic check was not certain about my answer. I can share my work with my teacher directly.`,
+        priority: 'normal'
+      });
+      setReviewMessage('Review request sent to your guidance office as a support request. Your work stays private to you.');
+    } catch (err) {
+      setReviewMessage(errorMessage(err));
     }
   };
 
@@ -220,8 +256,31 @@ export function ActivityPage() {
         </div>
       )}
 
-      {submission?.evaluation && (needsRevision || status === 'completed') && (
-        <EvaluationPanel evaluation={submission.evaluation} />
+      {submission?.evaluation && (
+        <EvaluationPanel evaluation={submission.evaluation} history={submission.history ?? []} />
+      )}
+
+      {submission?.evaluation?.evaluationStatus === 'failed' && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Button onClick={() => void retryEvaluation()} disabled={retryBusy} size="sm">
+            {retryBusy ? 'Checking again…' : 'Try the automatic check again'}
+          </Button>
+        </div>
+      )}
+
+      {submission?.evaluation?.evaluationStatus === 'requires_review' && (
+        <div className="mt-4 rounded-lg border border-warn/30 bg-warn-soft px-4 py-3">
+          <p className="text-[13px] font-medium text-warn">The automatic check is not certain about this work.</p>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-warn/90">
+            This score is an automatic reading of your words, not a final grade. Ask your teacher to go through it with you.
+          </p>
+          <div className="mt-2">
+            <Button size="sm" variant="secondary" onClick={() => void requestTeacherReview()}>
+              Ask for teacher review
+            </Button>
+          </div>
+          {reviewMessage && <p className="mt-2 text-[12px] text-warn">{reviewMessage}</p>}
+        </div>
       )}
 
       <Card className="mt-6 p-6">
@@ -449,52 +508,113 @@ const CRITERION_STATUS: Record<string, string> = {
   missing: 'Not found yet'
 };
 
+const EVALUATION_STATUS_LABEL: Record<string, string> = {
+  evaluated: 'Evaluated',
+  requires_review: 'Requires teacher review',
+  failed: 'Evaluation failed',
+  not_evaluated: 'No rubric for this activity'
+};
+
 /**
  * Criteria-level result of the built-in evaluator. Deliberately labelled as
- * text analysis, not AI, and never presented as a final grade.
+ * local text analysis, not AI, and never presented as a final grade.
  */
-function EvaluationPanel({ evaluation }: { evaluation: StrandEvaluation }) {
+function EvaluationPanel({
+  evaluation,
+  history
+}: {
+  evaluation: StrandEvaluation;
+  history: { id: number; version: string; evaluationStatus: string; score: number | null; maxScore: number | null; percent: number | null; createdAt: string }[];
+}) {
+  const status = evaluation.evaluationStatus ?? (evaluation.reviewRequired ? 'requires_review' : 'evaluated');
+  const failed = status === 'failed';
   return (
     <Card className="mt-5 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">How your answer was read</h2>
+          <h2 className="text-[15px] font-semibold text-ink">How your answer was checked</h2>
           <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-            Built-in text analysis checked your words against this activity’s draft criteria. It is not a grade.
+            Built-in text analysis checked your words against this activity&apos;s draft rubric. It is an activity score, not a final grade and not a prediction of your ability.
+          </p>
+          <p className="mt-1 text-[11.5px] text-faint">
+            Status: {EVALUATION_STATUS_LABEL[status] ?? status}
+            {evaluation.evaluatedAt ? ` · Checked ${formatDate(evaluation.evaluatedAt, true)}` : ''}
+            {evaluation.rubricVersion ? ` · Rubric ${evaluation.rubricVersion}` : ''}
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-[22px] font-semibold tabular-nums text-ink">
-            {evaluation.score}
-            <span className="text-[13px] font-normal text-muted"> / {evaluation.maxScore}</span>
-          </p>
-          <p className="text-[11px] text-faint">
-            {evaluation.percent}% · {Math.round(evaluation.confidence * 100)}% confidence
-          </p>
-        </div>
+        {!failed && (
+          <div className="text-right">
+            <p className="text-[22px] font-semibold tabular-nums text-ink">
+              {evaluation.score}
+              <span className="text-[13px] font-normal text-muted"> / {evaluation.maxScore}</span>
+            </p>
+            <p className="text-[11px] text-faint">
+              {evaluation.percent}% · {Math.round(evaluation.confidence * 100)}% confidence
+            </p>
+          </div>
+        )}
       </div>
 
-      <ul className="mt-4 space-y-2">
-        {evaluation.criteria.map((criterion) => (
-          <li key={criterion.id} className="flex items-start gap-3 rounded-md border border-line px-3 py-2">
-            <span
-              aria-hidden
-              className={`mt-[6px] h-2 w-2 shrink-0 rounded-full ${
-                criterion.status === 'met' ? 'bg-brand' : criterion.status === 'partial' ? 'bg-warn' : 'bg-line'
-              }`}
-            />
-            <div className="min-w-0">
-              <p className="text-[13px] font-medium text-ink">{criterion.label}</p>
-              <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
-                <span className="font-medium">{CRITERION_STATUS[criterion.status]}.</span> {criterion.looksFor}
-              </p>
+      {failed && (
+        <p className="mt-3 text-[12.5px] leading-relaxed text-warn">
+          {evaluation.reviewReasons[0] ?? 'The automatic check could not read this work.'} Your answer is saved.
+        </p>
+      )}
+
+      {!failed && evaluation.criteria.length > 0 && (
+        <ul className="mt-4 space-y-2">
+          {evaluation.criteria.map((criterion) => (
+            <li key={criterion.id} className="flex items-start gap-3 rounded-md border border-line px-3 py-2">
+              <span
+                aria-hidden
+                className={`mt-[6px] h-2 w-2 shrink-0 rounded-full ${
+                  criterion.status === 'met' ? 'bg-brand' : criterion.status === 'partial' ? 'bg-warn' : 'bg-line'
+                }`}
+              />
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-ink">
+                  {criterion.label}
+                  <span className="ml-1.5 text-[11px] font-normal text-faint">weight {criterion.weight ?? Math.round((criterion.maxPoints * 100) / Math.max(1, evaluation.maxScore))}%</span>
+                </p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
+                  <span className="font-medium">{CRITERION_STATUS[criterion.status]}.</span> {criterion.looksFor}
+                </p>
+                {criterion.evidence && (
+                  <p className="mt-1 rounded bg-canvas px-2 py-1 text-[11.5px] italic text-muted">From your answer: “{criterion.evidence}”</p>
+                )}
+              </div>
+              <span className="ml-auto shrink-0 text-[12px] tabular-nums text-muted">
+                {criterion.points}/{criterion.maxPoints}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!failed && (evaluation.strengths.length > 0 || evaluation.missing.length > 0) && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {evaluation.strengths.length > 0 && (
+            <div className="rounded-md border border-success/20 bg-success-soft px-4 py-3">
+              <h3 className="text-[12.5px] font-semibold text-success">Strengths you showed</h3>
+              <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-ink">
+                {evaluation.strengths.map((item) => (
+                  <li key={item}>• {item}</li>
+                ))}
+              </ul>
             </div>
-            <span className="ml-auto shrink-0 text-[12px] tabular-nums text-muted">
-              {criterion.points}/{criterion.maxPoints}
-            </span>
-          </li>
-        ))}
-      </ul>
+          )}
+          {evaluation.missing.length > 0 && (
+            <div className="rounded-md border border-warn/30 bg-warn-soft px-4 py-3">
+              <h3 className="text-[12.5px] font-semibold text-warn">Missing or partly shown</h3>
+              <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-ink">
+                {evaluation.missing.map((item) => (
+                  <li key={item}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       {evaluation.improvements.length > 0 && (
         <div className="mt-4 rounded-md bg-canvas px-4 py-3">
@@ -507,11 +627,27 @@ function EvaluationPanel({ evaluation }: { evaluation: StrandEvaluation }) {
         </div>
       )}
 
-      {evaluation.reviewRequired && (
+      {evaluation.reviewRequired && !failed && (
         <p className="mt-3 text-[12px] leading-relaxed text-warn">
-          {evaluation.reviewReasons[0] ?? 'The automatic check is not certain about this work.'} Ask your teacher to go through
-          it with you.
+          {evaluation.reviewReasons[0] ?? 'The automatic check is not certain about this work.'} Ask your teacher to go through it with you.
         </p>
+      )}
+
+      {history.length > 0 && (
+        <div className="mt-4 border-t border-line pt-3">
+          <h3 className="text-[12px] font-semibold text-ink">Evaluation history</h3>
+          <ul className="mt-1.5 space-y-1 text-[11.5px] text-muted">
+            {history.slice(0, 5).map((row) => (
+              <li key={row.id} className="flex flex-wrap justify-between gap-2">
+                <span>{formatDate(row.createdAt, true)} · {EVALUATION_STATUS_LABEL[row.evaluationStatus] ?? row.evaluationStatus}</span>
+                <span className="tabular-nums">
+                  {row.score !== null && row.maxScore !== null ? `${row.score}/${row.maxScore} (${row.percent ?? 0}%)` : '—'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[11px] text-faint">Earlier checks stay on record. They are never overwritten by a new attempt.</p>
+        </div>
       )}
     </Card>
   );

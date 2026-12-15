@@ -29,7 +29,7 @@ import {
   evaluateCompletion,
   normalizeRequirements
 } from '../../../shared/certification.js';
-import { evaluateSubmission } from '../../../shared/evaluation.js';
+import { evaluateSubmission, summarizeEvaluations } from '../../../shared/evaluation.js';
 import { maskName, redactFeedback } from '../../../shared/privacy.js';
 import {
   ANNOUNCEMENT_AUDIENCES,
@@ -93,6 +93,7 @@ import type {
   LocalProgramRecord,
   LocalSubmissionEvent,
   LocalSubmissionRecord,
+  LocalSubmissionStatus,
   LocalTicketRecord,
   LocalUserRecord
 } from './types';
@@ -345,6 +346,19 @@ function submissionDetail(db: LocalDatabase, record: LocalSubmissionRecord): Sub
         actorName: event.actorName,
         note: event.note,
         createdAt: event.createdAt
+      })),
+    history: (db.evaluationHistory ?? [])
+      .filter((row) => row.submissionId === record.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)
+      .map((row) => ({
+        id: row.id,
+        version: row.version,
+        rubricVersion: row.rubricVersion,
+        evaluationStatus: row.evaluationStatus,
+        score: row.score,
+        maxScore: row.maxScore,
+        percent: row.percent,
+        createdAt: row.createdAt
       }))
   };
 }
@@ -386,7 +400,13 @@ function programPayload(db: LocalDatabase, program: LocalProgramRecord): Program
     updatedAt: program.updatedAt,
     assessmentId: program.assessmentId,
     activities,
-    progress: calculateProgress(activities.map((activity) => activity.status))
+    progress: calculateProgress(activities.map((activity) => activity.status)),
+    scores: {
+      ...summarizeEvaluations(activities.map((activity) => activity.submission?.evaluation)),
+      awaitingEvaluation: activities.filter((activity) =>
+        ['submitted', 'under_review'].includes(activity.status)
+      ).length
+    }
   };
 }
 
@@ -1063,57 +1083,15 @@ function writeSubmission(
     let checkScore: number | null = state.checkScore;
     let checkFeedback: string | null = null;
     if (submit) {
-      const seed = ACTIVITIES.find((row) => row.slug === state.activitySlug);
       const responses = Array.isArray(payload.responses) ? payload.responses : [];
-      // Completion is decided from the activity's own requirements. Nobody
-      // reviews another person's private work in this build.
-      const evaluation = evaluateSubmission({
+      const result = applyLocalEvaluation(db, user, program, state, record, {
         answer,
         attachment: record.attachment,
-        check: seed?.check ?? null,
         responses,
-        activity: seed ?? null,
-        strand: program.strandSlug
+        timestamp
       });
-      checkScore = evaluation.checkScore;
-      checkFeedback = evaluation.feedback;
-      record.evaluation = evaluation.evaluation ?? null;
-      record.status = evaluation.status;
-      record.revision += 1;
-      record.submittedAt = timestamp;
-      record.reviewedAt = evaluation.status === 'approved' ? timestamp : null;
-      record.reviewerId = null;
-      record.reviewerName = 'Automatic completion check';
-      record.feedback = evaluation.feedback;
-      state.checkScore = checkScore;
-      state.responses = responses as (number | null)[];
-      if (evaluation.status === 'approved') {
-        state.status = 'completed';
-        state.completedAt = timestamp;
-        state.reflection = answer;
-        if (program.activities.every((row) => row.status === 'completed')) program.status = 'completed';
-        issueCertificate(db, user);
-      } else {
-        state.status = 'in_progress';
-        state.completedAt = null;
-      }
-      recordEvent(
-        db,
-        record,
-        evaluation.status === 'approved' ? 'approved' : 'returned',
-        { role: 'system', name: 'Automatic completion check' },
-        evaluation.feedback
-      );
-      notifyLocal(db, user.id, {
-        kind: 'evaluation',
-        title:
-          evaluation.status === 'approved' ? 'Your activity was approved' : 'Your activity needs another pass',
-        body:
-          evaluation.status === 'approved'
-            ? 'The automatic completion check accepted your work. Open the activity to read the criterion-by-criterion reading.'
-            : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
-        href: `/app/program/activities/${state.id}`
-      });
+      checkScore = result.checkScore;
+      checkFeedback = result.checkFeedback;
     } else {
       recordEvent(db, record, 'draft_saved', user, null);
       if (state.status === 'not_started') {
@@ -1130,6 +1108,126 @@ function writeSubmission(
       evaluation: record.evaluation ?? null
     } as unknown;
   });
+}
+
+/**
+ * Run the built-in check on stored local work. A thrown check is caught and
+ * recorded as a failed evaluation so the student never loses their answer.
+ */
+function applyLocalEvaluation(
+  db: LocalDatabase,
+  user: LocalUserRecord,
+  program: LocalProgramRecord,
+  state: LocalProgramActivityRecord,
+  record: LocalSubmissionRecord,
+  input: { answer: string; attachment: LocalAttachment | null; responses: unknown[]; timestamp: string }
+): { status: LocalSubmissionStatus; checkScore: number | null; checkFeedback: string | null } {
+  const seed = ACTIVITIES.find((row) => row.slug === state.activitySlug);
+  let evaluation: ReturnType<typeof evaluateSubmission>;
+  try {
+    evaluation = evaluateSubmission({
+      answer: input.answer,
+      attachment: input.attachment,
+      check: seed?.check ?? null,
+      responses: input.responses,
+      activity: seed ?? null,
+      strand: program.strandSlug
+    });
+  } catch {
+    evaluation = {
+      status: 'needs_revision',
+      checkScore: null,
+      feedback: 'The automatic check could not run. Your work is saved. Use Try the automatic check again to retry.',
+      notes: ['Evaluation failed'],
+      evaluation: {
+        version: 'built-in-failed',
+        method: 'built-in-text-analysis',
+        activitySlug: state.activitySlug,
+        activityTitle: seed?.title ?? state.activitySlug,
+        strand: program.strandSlug,
+        criteria: [],
+        score: 0,
+        maxScore: 0,
+        percent: 0,
+        relevance: 0,
+        confidence: 0,
+        reviewRequired: false,
+        reviewReasons: ['The automatic check stopped before it could read this work.'],
+        strengths: [],
+        missing: [],
+        improvements: ['Try the automatic check again. If it still fails, send a support request.'],
+        rubricStatus: 'failed',
+        evaluationStatus: 'failed'
+      },
+      validation: null
+    } as unknown as ReturnType<typeof evaluateSubmission>;
+  }
+  const value = evaluation.evaluation ?? null;
+  if (value) {
+    value.evaluatedAt = input.timestamp;
+    if (!value.evaluationStatus) value.evaluationStatus = value.reviewRequired ? 'requires_review' : 'evaluated';
+  }
+  const approved = evaluation.status === 'approved';
+  record.evaluation = value;
+  record.status = evaluation.status as LocalSubmissionStatus;
+  record.revision += 1;
+  record.submittedAt = input.timestamp;
+  record.reviewedAt = approved ? input.timestamp : null;
+  record.reviewerId = null;
+  record.reviewerName = 'Automatic completion check';
+  record.feedback = evaluation.feedback;
+  state.checkScore = evaluation.checkScore;
+  state.responses = input.responses as (number | null)[];
+  if (approved) {
+    state.status = 'completed';
+    state.completedAt = input.timestamp;
+    state.reflection = input.answer;
+    if (program.activities.every((row) => row.status === 'completed')) program.status = 'completed';
+    issueCertificate(db, user);
+  } else {
+    state.status = 'in_progress';
+    state.completedAt = null;
+  }
+  if (!Array.isArray(db.evaluationHistory)) db.evaluationHistory = [];
+  db.evaluationHistory.push({
+    id: nextId(db),
+    submissionId: record.id,
+    userId: user.id,
+    version: value?.version ?? 'unknown',
+    rubricVersion: value?.rubricVersion ?? null,
+    evaluationStatus: value?.evaluationStatus ?? (value ? (value.reviewRequired ? 'requires_review' : 'evaluated') : 'not_evaluated'),
+    score: value?.score ?? null,
+    maxScore: value?.maxScore ?? null,
+    percent: value?.percent ?? null,
+    evaluation: value,
+    createdAt: input.timestamp
+  });
+  recordEvent(
+    db,
+    record,
+    approved ? 'approved' : 'returned',
+    { role: 'system', name: 'Automatic completion check' },
+    evaluation.feedback
+  );
+  const failed = value?.evaluationStatus === 'failed';
+  const review = value?.evaluationStatus === 'requires_review';
+  notifyLocal(db, user.id, {
+    kind: 'evaluation',
+    title: failed
+      ? 'The automatic check could not finish'
+      : approved
+        ? 'Your activity was approved'
+        : 'Your activity needs another pass',
+    body: failed
+      ? 'Your work is saved. Open the activity and try the automatic check again.'
+      : approved
+        ? `The automatic check accepted your work${value ? ` with ${value.score} of ${value.maxScore} (${value.percent}%)` : ''}. Open the activity to read the criterion-by-criterion feedback.`
+        : review
+          ? 'The check was not certain about this work. Read the feedback and ask your teacher if needed.'
+          : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
+    href: `/app/program/activities/${state.id}`
+  });
+  return { status: record.status, checkScore: evaluation.checkScore, checkFeedback: evaluation.feedback };
 }
 
 /* ------------------------------------------------------------- the router */
@@ -1951,6 +2049,21 @@ function readDbRoute<T>(
       profile.goals = optionalText(payload.goals, 500);
       profile.learningPreference = optionalText(payload.learningPreference, 120);
       profile.careerInterest = optionalText(payload.careerInterest, 200);
+      if (payload.avatar !== undefined) {
+        if (payload.avatar === null || payload.avatar === '') {
+          profile.avatarData = null;
+        } else if (
+          typeof payload.avatar === 'string' &&
+          /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(payload.avatar)
+        ) {
+          if (payload.avatar.length > 400000) {
+            throw new ApiError(400, 'AVATAR_TOO_LARGE', 'Profile pictures must be 300 KB or smaller.');
+          }
+          profile.avatarData = payload.avatar;
+        } else {
+          throw new ApiError(400, 'INVALID_AVATAR', 'Upload a PNG, JPEG or WebP image for your profile picture.');
+        }
+      }
       profile.updatedAt = now();
       return { user: publicUser(target), profile: profilePayload(current, user.id) } as T;
     });
@@ -2384,7 +2497,7 @@ function readDbRoute<T>(
     });
   }
 
-  const activityMatch = pathname.match(/^\/program-activities\/(\d+)(\/start|\/draft|\/submit|\/alternatives)?$/);
+  const activityMatch = pathname.match(/^\/program-activities\/(\d+)(\/start|\/draft|\/submit|\/alternatives|\/retry-evaluation)?$/);
   if (activityMatch) {
     const user = requireUser(db);
     const id = Number(activityMatch[1]);
@@ -2422,6 +2535,31 @@ function readDbRoute<T>(
 
     if (method === 'POST' && action === '/submit') {
       return writeSubmission(user, id, payload, true) as T;
+    }
+
+    if (method === 'POST' && action === '/retry-evaluation') {
+      return updateDb((current) => {
+        const { program, activity: state } = programActivityState(current, id, user.id);
+        const record = submissionFor(current, state.id);
+        if (!record) throw new ApiError(404, 'NO_SUBMISSION', 'No saved work to check yet.');
+        if (record.status === 'approved') {
+          throw new ApiError(409, 'ALREADY_APPROVED', 'This activity is already approved.');
+        }
+        const result = applyLocalEvaluation(current, user, program, state, record, {
+          answer: record.answer,
+          attachment: record.attachment,
+          responses: state.responses ?? [],
+          timestamp: now()
+        });
+        program.updatedAt = now();
+        return {
+          submission: submissionDetail(current, record),
+          status: deriveActivityStatus(state.status, record),
+          checkScore: result.checkScore,
+          checkFeedback: result.checkFeedback,
+          evaluation: record.evaluation ?? null
+        } as T;
+      });
     }
 
     if (method === 'GET' && action === '/alternatives') {

@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   learning_preference TEXT,
   career_interest TEXT,
   selected_strand TEXT,
+  avatar_data TEXT,
   theme TEXT NOT NULL DEFAULT 'green',
   consent_at TEXT,
   updated_at TEXT
@@ -234,6 +235,23 @@ CREATE TABLE IF NOT EXISTS activity_submission_events (
 );
 CREATE INDEX IF NOT EXISTS idx_submission_events ON activity_submission_events(submission_id, created_at);
 
+-- Append-only evaluation history. Each automatic check keeps its own row so a
+-- later attempt never overwrites an earlier score or version.
+CREATE TABLE IF NOT EXISTS activity_evaluation_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  submission_id INTEGER NOT NULL REFERENCES activity_submissions(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  version TEXT NOT NULL,
+  rubric_version TEXT,
+  evaluation_status TEXT NOT NULL,
+  score REAL,
+  max_score REAL,
+  percent REAL,
+  evaluation_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_evaluation_history ON activity_evaluation_history(submission_id, created_at);
+
 CREATE TABLE IF NOT EXISTS academic_records (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -402,6 +420,7 @@ export function migrate(db) {
     ['profiles', 'grade_enrolled_year', 'INTEGER'],
     ['profiles', 'grade9_enrolled_year', 'INTEGER'],
     ['profiles', 'account_expires_at', 'TEXT'],
+    ['profiles', 'avatar_data', 'TEXT'],
     ['questionnaires', 'validation_status', "TEXT NOT NULL DEFAULT 'published'"],
     ['questionnaires', 'validated_at', 'TEXT'],
     ['questionnaires', 'change_notes', 'TEXT'],
@@ -441,6 +460,34 @@ export function migrate(db) {
 }
 
 export const now = () => new Date().toISOString();
+
+export function recordEvaluationHistory(db, { submissionId, userId, evaluation, createdAt }) {
+  const stamp = createdAt ?? now();
+  const value = evaluation ?? null;
+  const status = value?.evaluationStatus
+    ? value.evaluationStatus
+    : value
+      ? value.reviewRequired
+        ? 'requires_review'
+        : 'evaluated'
+      : 'not_evaluated';
+  return run(
+    db,
+    `INSERT INTO activity_evaluation_history
+       (submission_id, user_id, version, rubric_version, evaluation_status, score, max_score, percent, evaluation_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    submissionId,
+    userId,
+    value?.version ?? 'unknown',
+    value?.rubricVersion ?? null,
+    status,
+    value?.score ?? null,
+    value?.maxScore ?? null,
+    value?.percent ?? null,
+    value ? JSON.stringify(value) : null,
+    stamp
+  );
+}
 
 export function all(db, sql, ...params) {
   return db.prepare(sql).all(...params);

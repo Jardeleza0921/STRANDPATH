@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { all, get, run, tx, now, parseJson, audit, getSetting, setSetting } from './db.js';
+import { all, get, run, tx, now, parseJson, audit, getSetting, setSetting, recordEvaluationHistory } from './db.js';
 import { seed } from './seed.js';
 import { createRouter, HttpError } from './router.js';
 import { readJson, sendJson, sendError, securityHeaders, serveStatic } from './http.js';
@@ -34,7 +34,7 @@ import {
   evaluateCompletion,
   normalizeRequirements
 } from '../shared/certification.js';
-import { evaluateSubmission } from '../shared/evaluation.js';
+import { evaluateSubmission, summarizeEvaluations } from '../shared/evaluation.js';
 import { maskName, redactFeedback } from '../shared/privacy.js';
 import { notify, notifyAdmins } from './notify.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -91,6 +91,7 @@ function getProfile(db, userId) {
     learningPreference: row.learning_preference,
     careerInterest: row.career_interest,
     selectedStrand: row.selected_strand,
+    avatarData: row.avatar_data ?? null,
     theme: row.theme || 'green',
     consentAt: row.consent_at,
     updatedAt: row.updated_at
@@ -364,6 +365,23 @@ function submissionEvents(db, submissionId) {
   }));
 }
 
+function evaluationHistory(db, submissionId) {
+  return all(
+    db,
+    'SELECT * FROM activity_evaluation_history WHERE submission_id = ? ORDER BY created_at DESC, id DESC',
+    submissionId
+  ).map((row) => ({
+    id: Number(row.id),
+    version: row.version,
+    rubricVersion: row.rubric_version,
+    evaluationStatus: row.evaluation_status,
+    score: row.score,
+    maxScore: row.max_score,
+    percent: row.percent,
+    createdAt: row.created_at
+  }));
+}
+
 /** Submission metadata for list views; attachment bytes stay out of lists. */
 function submissionPayload(db, row, { includeAttachment = false } = {}) {
   if (!row) return null;
@@ -386,7 +404,9 @@ function submissionPayload(db, row, { includeAttachment = false } = {}) {
     feedback: row.feedback,
     evaluation: parseJson(row.evaluation_json, null),
     updatedAt: row.updated_at,
-    ...(includeAttachment ? { events: submissionEvents(db, row.id) } : {})
+    ...(includeAttachment
+      ? { events: submissionEvents(db, row.id), history: evaluationHistory(db, row.id) }
+      : {})
   };
 }
 
@@ -443,7 +463,13 @@ function programPayload(db, program) {
     updatedAt: program.updated_at,
     assessmentId: Number(program.assessment_id),
     activities,
-    progress: calculateProgress(activities.map((activity) => activity.status))
+    progress: calculateProgress(activities.map((activity) => activity.status)),
+    scores: {
+      ...summarizeEvaluations(activities.map((activity) => activity.submission?.evaluation)),
+      awaitingEvaluation: activities.filter((activity) =>
+        ['submitted', 'under_review'].includes(activity.status)
+      ).length
+    }
   };
 }
 
@@ -530,6 +556,19 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   router.put('/api/profile', async ({ user, body }) => {
     const name = body.name !== undefined ? str(body.name, { min: 2, max: 80, field: 'Name' }) : user.name;
     const existing = getProfile(db, user.id);
+    // Profile picture is optional and self-only. Accept a small image data URL
+    // or null to remove it. Other fields stay protected by this whitelist.
+    let avatarData = existing?.avatarData ?? null;
+    if (body.avatar !== undefined) {
+      if (body.avatar === null || body.avatar === '') {
+        avatarData = null;
+      } else if (typeof body.avatar === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.avatar)) {
+        if (body.avatar.length > 400000) throw new HttpError(400, 'Profile pictures must be 300 KB or smaller.');
+        avatarData = body.avatar;
+      } else {
+        throw new HttpError(400, 'Upload a PNG, JPEG or WebP image for your profile picture.');
+      }
+    }
 
     // Grade changes only move forward one level at a time (Grade 6 -> 9). A
     // confirmed grade can be kept, but never reset, so expiry cannot be bypassed.
@@ -565,14 +604,15 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       db,
       `INSERT INTO profiles
          (user_id, grade_level, grade_confirmed_at, school, city, interests, strengths, goals,
-          learning_preference, career_interest, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          learning_preference, career_interest, avatar_data, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          grade_level = excluded.grade_level,
          grade_confirmed_at = COALESCE(profiles.grade_confirmed_at, excluded.grade_confirmed_at),
          school = excluded.school, city = excluded.city,
          interests = excluded.interests, strengths = excluded.strengths, goals = excluded.goals,
          learning_preference = excluded.learning_preference, career_interest = excluded.career_interest,
+         avatar_data = excluded.avatar_data,
          updated_at = excluded.updated_at`,
       user.id,
       gradeLevel,
@@ -584,6 +624,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       optionalStr(body.goals, 500),
       optionalStr(body.learningPreference, 120),
       optionalStr(body.careerInterest, 200),
+      avatarData,
       now()
     );
     const updated = get(db, 'SELECT * FROM users WHERE id = ?', user.id);
@@ -1207,23 +1248,46 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       submissionId = inserted.id;
     }
 
-    let checkScore = null;
-    let checkFeedback = null;
-    let evaluation = null;
-
     if (submit) {
-      const activity = get(
-        db,
-        'SELECT slug, title, objectives, instructions, completion_criteria, check_questions, strand_slug FROM activities WHERE id = ?',
-        row.activity_id
-      );
-      const check = parseJson(activity?.check_questions, null);
       const responses = Array.isArray(body.responses) ? body.responses : [];
-      // Completion is decided against the activity's configured requirements by
-      // the shared evaluator. No administrator reads the student's work.
-      evaluation = evaluateSubmission({
+      applyAutomaticEvaluation(user, row, submissionId, { answer, attachment: attachment ?? null, responses });
+    } else {
+      addSubmissionEvent(submissionId, 'draft_saved', user, null);
+      run(
+        db,
+        "UPDATE program_activities SET status = CASE WHEN status = 'completed' THEN status ELSE 'in_progress' END, started_at = COALESCE(started_at, ?) WHERE id = ?",
+        stamp,
+        row.id
+      );
+      run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', stamp, row.program_id);
+    }
+
+    const savedSubmission = get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submissionId);
+    return {
+      submission: submissionPayload(db, savedSubmission, { includeAttachment: true }),
+      checkScore: get(db, 'SELECT check_score FROM program_activities WHERE id = ?', row.id)?.check_score ?? null,
+      checkFeedback: savedSubmission?.feedback ?? null,
+      evaluation: parseJson(savedSubmission?.evaluation_json, null)
+    };
+  }
+
+  /**
+   * Run the automatic check on stored work and save the result. The work is
+   * always kept: if the check throws, the submission is returned with a
+   * failed evaluation and can be retried without typing the answer again.
+   */
+  function applyAutomaticEvaluation(user, row, submissionId, { answer, attachment, responses }) {
+    const activity = get(
+      db,
+      'SELECT slug, title, objectives, instructions, completion_criteria, check_questions, strand_slug FROM activities WHERE id = ?',
+      row.activity_id
+    );
+    const check = parseJson(activity?.check_questions, null);
+    let result;
+    try {
+      result = evaluateSubmission({
         answer,
-        attachment: attachment ?? null,
+        attachment,
         check,
         responses,
         activity: activity
@@ -1238,83 +1302,108 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
           : null,
         strand: row.strand_slug
       });
-      checkScore = evaluation.checkScore;
-      checkFeedback = evaluation.feedback;
-      const approved = evaluation.status === 'approved';
-      const reviewedAt = now();
-      tx(db, () => {
-        run(
-          db,
-          `UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = NULL,
-             reviewer_name = 'Automatic completion check', feedback = ?, evaluation_json = ?, updated_at = ? WHERE id = ?`,
-          evaluation.status,
-          approved ? reviewedAt : null,
-          evaluation.feedback,
-          JSON.stringify(evaluation.evaluation ?? null),
-          reviewedAt,
-          submissionId
-        );
-        run(
-          db,
-          'UPDATE program_activities SET status = ?, completed_at = ?, reflection = ?, check_score = ?, response = ? WHERE id = ?',
-          approved ? 'completed' : 'in_progress',
-          approved ? reviewedAt : null,
-          answer,
-          checkScore,
-          JSON.stringify(responses),
-          row.id
-        );
-        if (approved) {
-          const remaining = get(
-            db,
-            "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
-            row.program_id
-          );
-          run(
-            db,
-            'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?',
-            Number(remaining.n) === 0 ? 'completed' : 'active',
-            reviewedAt,
-            row.program_id
-          );
-          issueCertificate(db, user);
-        } else {
-          run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', reviewedAt, row.program_id);
+    } catch {
+      result = {
+        status: 'needs_revision',
+        checkScore: null,
+        feedback: 'The automatic check could not run. Your work is saved. Use Try the automatic check again to retry.',
+        evaluation: {
+          version: 'built-in-failed',
+          method: 'built-in-text-analysis',
+          activitySlug: activity?.slug ?? '',
+          activityTitle: activity?.title ?? '',
+          strand: row.strand_slug,
+          criteria: [],
+          score: 0,
+          maxScore: 0,
+          percent: 0,
+          relevance: 0,
+          confidence: 0,
+          reviewRequired: false,
+          reviewReasons: ['The automatic check stopped before it could read this work.'],
+          strengths: [],
+          missing: [],
+          improvements: ['Try the automatic check again. If it still fails, send a support request.'],
+          rubricStatus: 'failed',
+          evaluationStatus: 'failed'
         }
-      });
-      addSubmissionEvent(
-        submissionId,
-        approved ? 'approved' : 'returned',
-        { id: null, role: 'system', name: 'Automatic completion check' },
-        evaluation.feedback
-      );
-      notify(db, user.id, {
-        kind: 'evaluation',
-        title: approved ? 'Your activity was approved' : 'Your activity needs another pass',
-        body: approved
-          ? 'The automatic completion check accepted your work. Open the activity to read the criterion-by-criterion reading.'
-          : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
-        href: `/app/program/activities/${row.id}`
-      });
-    } else {
-      addSubmissionEvent(submissionId, 'draft_saved', user, null);
+      };
+    }
+    const evaluation = result.evaluation ?? null;
+    const reviewedAt = now();
+    if (evaluation) {
+      evaluation.evaluatedAt = reviewedAt;
+      if (!evaluation.evaluationStatus) {
+        evaluation.evaluationStatus = evaluation.reviewRequired ? 'requires_review' : 'evaluated';
+      }
+    }
+    const approved = result.status === 'approved';
+    tx(db, () => {
       run(
         db,
-        "UPDATE program_activities SET status = CASE WHEN status = 'completed' THEN status ELSE 'in_progress' END, started_at = COALESCE(started_at, ?) WHERE id = ?",
-        stamp,
+        `UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = NULL,
+           reviewer_name = 'Automatic completion check', feedback = ?, evaluation_json = ?, updated_at = ? WHERE id = ?`,
+        result.status,
+        approved ? reviewedAt : null,
+        result.feedback,
+        JSON.stringify(evaluation),
+        reviewedAt,
+        submissionId
+      );
+      run(
+        db,
+        'UPDATE program_activities SET status = ?, completed_at = ?, reflection = ?, check_score = ?, response = ? WHERE id = ?',
+        approved ? 'completed' : 'in_progress',
+        approved ? reviewedAt : null,
+        answer,
+        result.checkScore,
+        JSON.stringify(responses ?? []),
         row.id
       );
-      run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', stamp, row.program_id);
-    }
-
-    return {
-      submission: submissionPayload(db, get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submissionId), {
-        includeAttachment: true
-      }),
-      checkScore,
-      checkFeedback,
-      evaluation: evaluation ? evaluation.evaluation ?? null : null
-    };
+      if (approved) {
+        const remaining = get(
+          db,
+          "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
+          row.program_id
+        );
+        run(
+          db,
+          'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?',
+          Number(remaining.n) === 0 ? 'completed' : 'active',
+          reviewedAt,
+          row.program_id
+        );
+        issueCertificate(db, user);
+      } else {
+        run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', reviewedAt, row.program_id);
+      }
+      recordEvaluationHistory(db, { submissionId, userId: user.id, evaluation, createdAt: reviewedAt });
+    });
+    addSubmissionEvent(
+      submissionId,
+      approved ? 'approved' : 'returned',
+      { id: null, role: 'system', name: 'Automatic completion check' },
+      result.feedback
+    );
+    const failed = evaluation?.evaluationStatus === 'failed';
+    const review = evaluation?.evaluationStatus === 'requires_review';
+    notify(db, user.id, {
+      kind: 'evaluation',
+      title: failed
+        ? 'The automatic check could not finish'
+        : approved
+          ? 'Your activity was approved'
+          : 'Your activity needs another pass',
+      body: failed
+        ? 'Your work is saved. Open the activity and try the automatic check again.'
+        : approved
+          ? `The automatic check accepted your work${evaluation ? ` with ${evaluation.score} of ${evaluation.maxScore} (${evaluation.percent}%)` : ''}. Open the activity to read the criterion-by-criterion feedback.`
+          : review
+            ? 'The check was not certain about this work. Read the feedback and ask your teacher if needed.'
+            : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
+      href: `/app/program/activities/${row.id}`
+    });
+    return { status: result.status, checkScore: result.checkScore, checkFeedback: result.feedback, evaluation };
   }
 
   function pickActivitiesFor(category, percent, exclude = [], strandSlug) {
@@ -1499,7 +1588,49 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   router.post('/api/program-activities/:id/submit', async ({ user, params, body }) => {
     const row = ownedActivity(user, params.id);
     const result = saveSubmission(user, row, body, true);
-    return { body: { submission: result.submission, checkScore: result.checkScore, checkFeedback: result.checkFeedback } };
+    return {
+      body: {
+        submission: result.submission,
+        checkScore: result.checkScore,
+        checkFeedback: result.checkFeedback,
+        evaluation: result.evaluation
+      }
+    };
+  }, { auth: true });
+
+  // Retry the automatic check on saved work without making the student type it
+  // again. Owner-only; approved work stays locked.
+  router.post('/api/program-activities/:id/retry-evaluation', async ({ user, params }) => {
+    const row = ownedActivity(user, params.id);
+    const submission = get(db, 'SELECT * FROM activity_submissions WHERE program_activity_id = ?', row.id);
+    if (!submission) throw new HttpError(404, 'No saved work to check yet.');
+    if (submission.status === 'approved') throw new HttpError(409, 'This activity is already approved.');
+    const attachment = submission.attachment_name
+      ? {
+          name: submission.attachment_name,
+          type: submission.attachment_type,
+          size: Number(submission.attachment_size),
+          data: submission.attachment_data
+        }
+      : null;
+    const stored = get(db, 'SELECT response FROM program_activities WHERE id = ?', row.id);
+    const responses = parseJson(stored?.response, []);
+    const result = applyAutomaticEvaluation(user, row, Number(submission.id), {
+      answer: submission.answer ?? '',
+      attachment,
+      responses
+    });
+    return {
+      body: {
+        submission: submissionPayload(db, get(db, 'SELECT * FROM activity_submissions WHERE id = ?', submission.id), {
+          includeAttachment: true
+        }),
+        status: result.status,
+        checkScore: result.checkScore,
+        checkFeedback: result.checkFeedback,
+        evaluation: result.evaluation
+      }
+    };
   }, { auth: true });
 
   router.get('/api/program-activities/:id/alternatives', async ({ user, params }) => {

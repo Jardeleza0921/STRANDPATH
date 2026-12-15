@@ -5,9 +5,33 @@ import { AGENT_INFO, AGENT_PROMPT_IDEAS, askAgent, type AgentReply, type Student
 import { Button } from '../../components/ui/Button';
 import { Card, PageHeader } from '../../components/ui/Primitives';
 
+interface ProgrammeShape {
+  name: string;
+  status: string;
+  progress: { completed: number; total: number; percent: number; awaitingReview?: number };
+  activities: {
+    id: number;
+    title: string;
+    status: string;
+    submission: {
+      evaluation?: {
+        percent: number;
+        score: number;
+        maxScore: number;
+        evaluationStatus?: string;
+        reviewRequired?: boolean;
+        strengths?: string[];
+        missing?: string[];
+        improvements?: string[];
+      } | null;
+    } | null;
+  }[];
+}
+
 interface DashboardShape {
   profile: { interests: string | null; strengths: string | null; goals: string | null; careerInterest: string | null } | null;
   assessment: { latestPre: { id: number } | null };
+  program?: ProgrammeShape | null;
 }
 
 interface Message {
@@ -58,13 +82,37 @@ export function GuidanceAgent() {
       .get<DashboardShape>('/dashboard')
       .then(async (dashboard) => {
         if (cancelled) return;
+        const programme = dashboard.program ?? null;
         const base: StudentProfileContext = {
           interests: dashboard.profile?.interests ?? null,
           strengths: dashboard.profile?.strengths ?? null,
           goals: dashboard.profile?.goals ?? null,
           careerInterest: dashboard.profile?.careerInterest ?? null,
           ranked: [],
-          development: []
+          development: [],
+          programme: programme
+            ? {
+                name: programme.name,
+                status: programme.status,
+                progress: programme.progress,
+                activities: programme.activities.map((activity) => {
+                  const evaluation = activity.submission?.evaluation ?? null;
+                  return {
+                    id: activity.id,
+                    title: activity.title,
+                    status: activity.status,
+                    evaluationStatus: evaluation?.evaluationStatus ?? (evaluation ? (evaluation.reviewRequired ? 'requires_review' : 'evaluated') : null),
+                    score: evaluation
+                      ? { percent: evaluation.percent, score: evaluation.score, maxScore: evaluation.maxScore }
+                      : null,
+                    strengths: evaluation?.strengths ?? [],
+                    missing: evaluation?.missing ?? [],
+                    improvements: evaluation?.improvements ?? [],
+                    reviewRequired: Boolean(evaluation?.reviewRequired)
+                  };
+                })
+              }
+            : null
         };
         const id = dashboard.assessment.latestPre?.id;
         if (id) {

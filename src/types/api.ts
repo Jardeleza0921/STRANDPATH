@@ -29,6 +29,8 @@ export interface Profile {
   selectedStrand: string | null;
   theme?: ThemeName;
   consentAt: string | null;
+  /** Optional profile picture as a small image data URL. Owner-only. */
+  avatarData?: string | null;
   updatedAt: string | null;
 }
 
@@ -334,8 +336,11 @@ export interface StrandEvaluation {
     status: 'met' | 'partial' | 'missing';
     points: number;
     maxPoints: number;
+    weight: number;
     looksFor: string;
     matched: string[];
+    missing?: string[];
+    evidence?: string | null;
     required: boolean;
     requirementMet: boolean;
   }[];
@@ -349,7 +354,11 @@ export interface StrandEvaluation {
   strengths: string[];
   missing: string[];
   improvements: string[];
+  rubricVersion?: string;
   rubricStatus: string;
+  evaluationStatus?: 'evaluated' | 'requires_review' | 'failed';
+  evaluatedAt?: string | null;
+  criterionWeightsTotal?: number;
 }
 
 export interface SubmissionSummary {
@@ -367,10 +376,23 @@ export interface SubmissionSummary {
   evaluation?: StrandEvaluation | null;
 }
 
+export interface EvaluationHistoryItem {
+  id: number;
+  version: string;
+  rubricVersion: string | null;
+  evaluationStatus: string;
+  score: number | null;
+  maxScore: number | null;
+  percent: number | null;
+  createdAt: string;
+}
+
 export interface SubmissionDetail extends SubmissionSummary {
   /** Data URL, returned only to the student who owns the submission. */
   attachment: (SubmissionAttachment & { data: string }) | null;
   events?: { id: number; action: string; actorRole: string; actorName: string; note: string | null; createdAt: string }[];
+  /** Earlier evaluation snapshots. Never overwritten by a later attempt. */
+  history?: EvaluationHistoryItem[];
 }
 
 export interface ProgrammeActivity {
@@ -425,6 +447,25 @@ export interface Programme {
     percent: number;
     submittedPercent: number;
     hasActivities: boolean;
+  };
+  /** Real saved evaluation scores. Separate from completion counts. */
+  scores?: {
+    evaluated: number;
+    requiresReview: number;
+    failed: number;
+    awaitingEvaluation: number;
+    averagePercent: number | null;
+    strengths: { label: string; count: number }[];
+    needsImprovement: { label: string; count: number }[];
+    recent: {
+      activitySlug: string;
+      activityTitle: string;
+      percent: number;
+      score: number;
+      maxScore: number;
+      evaluationStatus: string;
+      evaluatedAt: string | null;
+    }[];
   };
 }
 

@@ -1,0 +1,279 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb, run, now } from '../db.js';
+import { seed } from '../seed.js';
+import { createApp } from '../app.js';
+import { ACTIVITIES } from '../../shared/content.js';
+import { evaluateSubmission } from '../../shared/evaluation.js';
+import { ACTIVITY_RUBRICS } from '../../shared/strand-rubrics.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'strandpath-student-'));
+const db = openDb(join(dir, 'student.db'));
+seed(db, { adminName: 'Content Admin', adminEmail: 'admin@student.local', adminPassword: 'ReviewPass#123' });
+
+const mailer = {
+  config: { configured: false, appBaseUrl: '' },
+  async send() {
+    return { delivered: true, delivery: 'test', messageId: 'test' };
+  }
+};
+const app = createApp({ db, serveClient: false, mailer });
+const server = createServer(app);
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+test.after(() => {
+  server.close();
+  db.close();
+});
+
+function client() {
+  let cookie = '';
+  return {
+    async request(method, path, body) {
+      const response = await fetch(`${base}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: base,
+          ...(cookie ? { Cookie: cookie } : {})
+        },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const setCookie = response.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';')[0];
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+      return { status: response.status, body: payload };
+    }
+  };
+}
+
+async function questionnaireFor(grade) {
+  const res = await client().request('GET', `/api/questionnaire/active?grade=${encodeURIComponent(grade)}`);
+  assert.equal(res.status, 200);
+  return res.body;
+}
+
+function answersFor(questionnaire) {
+  const answers = {};
+  for (const question of questionnaire.questions) {
+    answers[question.code] =
+      question.kind === 'multi'
+        ? question.options.slice(0, question.maxChoices ?? 2).map((option) => option.code)
+        : [question.options[0].code];
+  }
+  return answers;
+}
+
+async function registerStudent(email, grade = 'Grade 8') {
+  const c = client();
+  const res = await c.request('POST', '/api/auth/register', {
+    name: `Student ${email.split('@')[0]}`,
+    email,
+    password: 'Student#2026aa',
+    confirmPassword: 'Student#2026aa',
+    gradeLevel: grade,
+    consent: true
+  });
+  assert.equal(res.status, 201);
+  return { client: c, id: res.body.user.id };
+}
+
+async function prepareProgram(c, strandSlug, grade = 'Grade 8') {
+  const questionnaire = await questionnaireFor(grade);
+  const start = await c.request('POST', '/api/assessments', { type: 'pre' });
+  assert.equal(start.status, 201);
+  const id = start.body.assessment.id;
+  const submit = await c.request('POST', `/api/assessments/${id}/submit`, { answers: answersFor(questionnaire) });
+  assert.equal(submit.status, 200);
+  assert.equal((await c.request('POST', `/api/assessments/${id}/selection`, { strandSlug })).status, 200);
+  const generated = await c.request('POST', '/api/programs/generate', {});
+  assert.equal(generated.status, 201);
+  return generated.body.program;
+}
+
+/* ---------------------------------------------------- evaluation integrity */
+
+test('every rubric carries explicit criterion weights that total 100 percent', () => {
+  for (const [slug, rubric] of Object.entries(ACTIVITY_RUBRICS)) {
+    const totalPoints = rubric.criteria.reduce((sum, row) => sum + row.points, 0);
+    const weights = rubric.criteria.map((row) => Math.round((row.points / totalPoints) * 100));
+    assert.equal(weights.reduce((sum, value) => sum + value, 0), 100, `${slug} weights must total 100`);
+  }
+});
+
+test('evaluation saves criterion weights, evidence, status and honest failures', () => {
+  const activity = ACTIVITIES.find((row) => row.slug === 'stem-control-the-variables');
+  const good = evaluateSubmission({
+    answer:
+      'Does changing the ramp height affect the distance the car travels? I will change the ramp height only. I will keep the same car and surface (control), measure the distance in cm, and run three trials for each height. I will record every result in a table, including any surprise.',
+    activity,
+    strand: 'stem'
+  });
+  assert.equal(good.status, 'approved');
+  assert.ok(good.evaluation);
+  assert.equal(good.evaluation.criteria.reduce((sum, row) => sum + row.weight, 0), 100);
+  assert.equal(good.evaluation.criterionWeightsTotal, 100);
+  assert.ok(good.evaluation.criteria.some((row) => row.evidence));
+  assert.ok(good.evaluation.evaluationStatus === 'evaluated' || good.evaluation.evaluationStatus === 'requires_review');
+
+  const empty = evaluateSubmission({ answer: '', activity, strand: 'stem' });
+  assert.equal(empty.status, 'needs_revision');
+  assert.ok(!/approved/i.test(empty.feedback));
+
+  const irrelevant = evaluateSubmission({
+    answer:
+      'I had a very good weekend with my friends. We watched a movie and ate snacks and talked about many things that happened last week at home. It was fun and relaxing.',
+    activity,
+    strand: 'stem'
+  });
+  assert.equal(irrelevant.status, 'needs_revision');
+});
+
+/* ------------------------------------------------ real submission workflow */
+
+let student;
+let other;
+let programme;
+let programmeActivity;
+
+test('submission saves a rubric score, evaluation history and programme score summary', async () => {
+  student = await registerStudent('score@student.local', 'Grade 8');
+  programme = await prepareProgram(student.client, 'ict', 'Grade 8');
+  programmeActivity = programme.activities[0];
+  const responses = programmeActivity.check ? programmeActivity.check.map((q) => q.answer) : [];
+  const submit = await student.client.request('POST', `/api/program-activities/${programmeActivity.id}/submit`, {
+    answer:
+      'I built one HTML file with a heading, a paragraph and a list of three links. I added CSS for spacing and one accent colour. I checked the page at phone width with the device toolbar. One problem was links touching, and the fix was adding margin, which solved it.',
+    responses
+  });
+  assert.equal(submit.status, 200);
+  assert.ok(submit.body.evaluation, 'the response includes the saved rubric evaluation');
+  assert.equal(submit.body.evaluation.criteria.reduce((sum, row) => sum + row.weight, 0), 100);
+  assert.ok(submit.body.evaluation.evaluatedAt);
+  assert.ok(['evaluated', 'requires_review'].includes(submit.body.evaluation.evaluationStatus));
+
+  const detail = await student.client.request('GET', `/api/program-activities/${programmeActivity.id}`);
+  assert.equal(detail.status, 200);
+  assert.ok(Array.isArray(detail.body.submission.history));
+  assert.ok(detail.body.submission.history.length >= 1);
+  assert.equal(detail.body.submission.history[0].evaluationStatus, submit.body.evaluation.evaluationStatus);
+
+  const current = await student.client.request('GET', '/api/programs/current');
+  const scores = current.body.program.scores;
+  assert.ok(scores.evaluated >= 1);
+  assert.equal(typeof scores.averagePercent, 'number');
+  assert.ok(Array.isArray(scores.strengths));
+});
+
+test('a returned submission can be rechecked without losing its history or answer', async () => {
+  const live = (await student.client.request('GET', '/api/programs/current')).body.program;
+  const target =
+    live.activities.find((row) => row.status === 'needs_revision') ??
+    live.activities.find((row) => row.status !== 'completed');
+  assert.ok(target, 'there is an activity that is not approved yet');
+
+  if (target.status !== 'needs_revision') {
+    const submit = await student.client.request('POST', `/api/program-activities/${target.id}/submit`, {
+      answer:
+        'I had a good weekend with my friends and we watched a movie and ate snacks and talked about many things that happened at home last week.',
+      responses: target.check ? target.check.map((q) => (q.answer + 1) % q.options.length) : []
+    });
+    assert.equal(submit.status, 200);
+    assert.equal(submit.body.submission.status, 'needs_revision', 'the weak answer is returned for revision');
+  }
+  const before = await student.client.request('GET', `/api/program-activities/${target.id}`);
+  const beforeCount = before.body.submission.history.length;
+  const beforeAnswer = before.body.submission.answer;
+
+  const retry = await student.client.request('POST', `/api/program-activities/${target.id}/retry-evaluation`);
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.submission.answer, beforeAnswer, 'saved work is kept');
+  assert.equal(retry.body.submission.history.length, beforeCount + 1, 'history keeps earlier checks');
+
+  other = await registerStudent('other-score@student.local', 'Grade 8');
+  const peek = await other.client.request('POST', `/api/program-activities/${target.id}/retry-evaluation`);
+  assert.equal(peek.status, 404, 'another student cannot trigger a check on this work');
+});
+
+test('approved work stays locked against retry', async () => {
+  const live = (await student.client.request('GET', '/api/programs/current')).body.program;
+  const approved = live.activities.find((row) => row.status === 'completed');
+  assert.ok(approved, 'the substantive answer was approved');
+  const retry = await student.client.request('POST', `/api/program-activities/${approved.id}/retry-evaluation`);
+  assert.equal(retry.status, 409);
+});
+
+/* ------------------------------------------------------------ profile data */
+
+test('profile picture saves only for the owner and protected fields cannot be changed by the student', async () => {
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWQAAAAASUVORK5CYII=';
+  const save = await student.client.request('PUT', '/api/profile', {
+    name: 'Student score',
+    school: 'Sample High School',
+    avatar: tinyPng,
+    selectedStrand: 'stem',
+    role: 'admin'
+  });
+  assert.equal(save.status, 200);
+  assert.equal(save.body.profile.avatarData, tinyPng);
+  assert.notEqual(save.body.profile.selectedStrand, 'stem', 'selected strand is not writable here');
+  assert.equal(save.body.user.role, 'student');
+
+  const mine = await student.client.request('GET', '/api/profile');
+  assert.equal(mine.body.profile.avatarData, tinyPng);
+  const second = other ?? (await registerStudent('other-profile@student.local', 'Grade 8'));
+  const theirs = await second.client.request('GET', '/api/profile');
+  assert.notEqual(theirs.body.profile?.avatarData, tinyPng, 'another student never receives this picture');
+
+  const bad = await student.client.request('PUT', '/api/profile', { name: 'Student score', avatar: 'data:text/html;base64,AAAA' });
+  assert.equal(bad.status, 400);
+  const tooBig = await student.client.request('PUT', '/api/profile', {
+    name: 'Student score',
+    avatar: `data:image/png;base64,${'A'.repeat(400001)}`
+  });
+  assert.equal(tooBig.status, 400);
+
+  const clear = await student.client.request('PUT', '/api/profile', { name: 'Student score', avatar: null });
+  assert.equal(clear.status, 200);
+  assert.equal(clear.body.profile.avatarData, null);
+});
+
+/* ------------------------------------------------- announcements for bell */
+
+test('announcement detail is audience-checked and linked from the notification bell', async () => {
+  const insert = run(
+    db,
+    `INSERT INTO announcements (title, category, summary, body, status, audience, grade_levels, pinned, links, published_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'published', 'grades', ?, 1, '[]', ?, ?, ?)`,
+    'Grade 8 reminder',
+    'reminders',
+    'A short summary for Grade 8.',
+    'The full announcement body only Grade 8 should read.',
+    JSON.stringify(['Grade 8']),
+    now(),
+    now(),
+    now()
+  );
+  const id = insert.id;
+  const forGrade8 = await student.client.request('GET', `/api/announcements/${id}`);
+  assert.equal(forGrade8.status, 200);
+  assert.match(forGrade8.body.announcement.body, /only Grade 8/);
+
+  const otherGrade = await registerStudent('grade9@student.local', 'Grade 9');
+  const hidden = await otherGrade.client.request('GET', `/api/announcements/${id}`);
+  assert.equal(hidden.status, 404, 'a student outside the audience cannot open the announcement');
+
+  const list = await student.client.request('GET', '/api/announcements');
+  assert.ok(list.body.announcements.some((item) => item.id === id));
+});

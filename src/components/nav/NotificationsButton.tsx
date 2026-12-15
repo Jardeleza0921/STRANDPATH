@@ -1,8 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { AlertCircleIcon, BellIcon, CheckCheckIcon, InboxIcon, XIcon } from 'lucide-react';
+import {
+  AlertCircleIcon,
+  AwardIcon,
+  BellIcon,
+  CheckCheckIcon,
+  ClipboardListIcon,
+  GraduationCapIcon,
+  InboxIcon,
+  LifeBuoyIcon,
+  MegaphoneIcon,
+  MessageSquareIcon,
+  SparklesIcon,
+  XIcon
+} from 'lucide-react';
 import { api, formatDate } from '../../lib/api';
 import type { NotificationItem } from '../../types/api';
+import { AnnouncementModal, announcementIdFromHref } from './AnnouncementModal';
+
+const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  announcement: MegaphoneIcon,
+  assessment: ClipboardListIcon,
+  program: SparklesIcon,
+  evaluation: CheckCheckIcon,
+  certificate: GraduationCapIcon,
+  achievement: AwardIcon,
+  ticket: LifeBuoyIcon,
+  feedback: MessageSquareIcon,
+  general: BellIcon
+};
 
 /**
  * Bell for the mobile headers. It opens the same notification list used by
@@ -15,6 +41,8 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
+  const [announcementId, setAnnouncementId] = useState<number | null>(null);
+  const [visibleCount, setVisibleCount] = useState(8);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   const load = () => {
@@ -74,6 +102,8 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
 
   const openNotification = async (item: NotificationItem) => {
     setOpen(false);
+    const targetAnnouncement = item.kind === 'announcement' ? announcementIdFromHref(item.href) : null;
+    if (targetAnnouncement) setAnnouncementId(targetAnnouncement);
     if (item.readAt) return;
     setItems((current) => (current ?? []).map((row) => (row.id === item.id ? { ...row, readAt: new Date().toISOString() } : row)));
     try {
@@ -95,10 +125,14 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
   };
 
   return (
+    <>
     <div ref={wrapperRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setOpen((value) => !value);
+          setVisibleCount(8);
+        }}
         aria-expanded={open}
         aria-controls="mobile-notifications"
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
@@ -162,13 +196,19 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
 
             {items && !failed && items.length > 0 && (
               <ul className="divide-y divide-line/70">
-                {items.slice(0, 8).map((item) => {
+                {items.slice(0, visibleCount).map((item) => {
+                  const Icon = KIND_ICONS[item.kind ?? 'general'] ?? BellIcon;
+                  const isAnnouncement = item.kind === 'announcement' && Boolean(announcementIdFromHref(item.href));
                   const content = (
                     <>
                       <span
                         aria-hidden
-                        className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${item.readAt ? 'bg-line' : 'bg-brand'}`}
-                      />
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                          item.readAt ? 'bg-surface2 text-faint' : 'bg-brand text-white'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
                       <span className="min-w-0">
                         <span className="block text-[12.5px] font-medium leading-snug text-ink">
                           {item.title}
@@ -184,11 +224,11 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
                       key={item.id}
                       className={`flex items-start gap-2 px-2 py-1.5 ${item.readAt ? 'bg-surface' : 'bg-brand-soft/50'}`}
                     >
-                      {item.href ? (
+                      {item.href && !isAnnouncement ? (
                         <Link
                           to={item.href}
                           onClick={() => void openNotification(item)}
-                          className="flex min-w-0 flex-1 gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-surface2/60"
+                          className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 hover:bg-surface2/60"
                         >
                           {content}
                         </Link>
@@ -196,7 +236,7 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
                         <button
                           type="button"
                           onClick={() => void openNotification(item)}
-                          className="flex min-w-0 flex-1 gap-2.5 rounded-md px-1.5 py-1.5 text-left hover:bg-surface2/60"
+                          className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-surface2/60"
                         >
                           {content}
                         </button>
@@ -214,6 +254,17 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
                 })}
               </ul>
             )}
+            {items && !failed && items.length > visibleCount && (
+              <div className="border-t border-line px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((count) => count + 8)}
+                  className="w-full rounded-md py-1 text-[11.5px] font-medium text-brand-dark hover:bg-brand-soft"
+                >
+                  Show older notifications
+                </button>
+              </div>
+            )}
           </div>
 
           <Link
@@ -226,5 +277,7 @@ export function NotificationsButton({ to, className = '' }: { to: string; classN
         </div>
       )}
     </div>
+    <AnnouncementModal announcementId={announcementId} onClose={() => setAnnouncementId(null)} />
+    </>
   );
 }

@@ -42,6 +42,7 @@ export interface LocalProfileRecord {
   careerInterest: string | null;
   selectedStrand: string | null;
   consentAt: string | null;
+  avatarData?: string | null;
   updatedAt: string | null;
 }
 
@@ -158,6 +159,21 @@ export interface LocalSubmissionRecord {
   evaluation?: StrandEvaluation | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One saved evaluation snapshot in this browser. Append-only. */
+export interface LocalEvaluationHistoryRecord {
+  id: number;
+  submissionId: number;
+  userId: number;
+  version: string;
+  rubricVersion: string | null;
+  evaluationStatus: string;
+  score: number | null;
+  maxScore: number | null;
+  percent: number | null;
+  evaluation: StrandEvaluation | null;
+  createdAt: string;
 }
 
 /** Append-only history so a returned submission keeps its earlier attempts. */
@@ -281,6 +297,7 @@ export interface LocalDatabase {
   programs: LocalProgramRecord[];
   submissions: LocalSubmissionRecord[];
   submissionEvents: LocalSubmissionEvent[];
+  evaluationHistory: LocalEvaluationHistoryRecord[];
   academicRecords: LocalAcademicRecord[];
   feedback: LocalFeedbackRecord[];
   certificates: LocalCertificateRecord[];

@@ -43,6 +43,23 @@ export interface StudentProfileContext {
   careerInterest?: string | null;
   ranked?: { slug: string; code: string; name?: string; score: number; level?: string; explanation?: string }[];
   development?: { label: string; description?: string; developing?: string }[];
+  /** Saved improvement programme progress and evaluation scores. */
+  programme?: {
+    name: string;
+    status: string;
+    progress: { completed: number; total: number; percent: number; awaitingReview?: number };
+    activities: {
+      id: number;
+      title: string;
+      status: string;
+      score?: { percent: number; score: number; maxScore: number } | null;
+      evaluationStatus?: string | null;
+      strengths?: string[];
+      missing?: string[];
+      improvements?: string[];
+      reviewRequired?: boolean;
+    }[];
+  } | null;
 }
 
 export interface CareerRecommendation {

@@ -1,4 +1,4 @@
-import type { LocalDatabase, LocalProfileRecord, LocalSettingsRecord } from './types';
+import type { LocalDatabase, LocalEvaluationHistoryRecord, LocalProfileRecord, LocalSettingsRecord } from './types';
 
 const STORAGE_KEY = 'strandpath.static.v1';
 
@@ -42,6 +42,7 @@ function emptyDatabase(): LocalDatabase {
     programs: [],
     submissions: [],
     submissionEvents: [],
+    evaluationHistory: [],
     academicRecords: [],
     feedback: [],
     certificates: [],
@@ -84,6 +85,9 @@ export function readDb(): LocalDatabase {
       programs: Array.isArray(parsed.programs) ? parsed.programs : [],
       submissions,
       submissionEvents: Array.isArray(parsed.submissionEvents) ? parsed.submissionEvents : [],
+      evaluationHistory: Array.isArray((parsed as { evaluationHistory?: unknown }).evaluationHistory)
+        ? (parsed as { evaluationHistory: LocalEvaluationHistoryRecord[] }).evaluationHistory
+        : [],
       academicRecords: Array.isArray(parsed.academicRecords) ? parsed.academicRecords : [],
       feedback: Array.isArray(parsed.feedback) ? parsed.feedback : [],
       certificates: Array.isArray(parsed.certificates) ? parsed.certificates : [],

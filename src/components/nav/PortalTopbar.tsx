@@ -2,17 +2,37 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   AlertCircleIcon,
+  AwardIcon,
   BellIcon,
   CheckCheckIcon,
   ChevronDownIcon,
+  ClipboardListIcon,
+  GraduationCapIcon,
   InboxIcon,
   LifeBuoyIcon,
   LogOutIcon,
+  MegaphoneIcon,
+  MessageSquareIcon,
+  SparklesIcon,
   UserIcon,
   XIcon
 } from 'lucide-react';
 import { api, formatDate } from '../../lib/api';
 import type { NotificationItem } from '../../types/api';
+import { Avatar } from '../ui/Avatar';
+import { AnnouncementModal, announcementIdFromHref } from './AnnouncementModal';
+
+const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  announcement: MegaphoneIcon,
+  assessment: ClipboardListIcon,
+  program: SparklesIcon,
+  evaluation: CheckCheckIcon,
+  certificate: GraduationCapIcon,
+  achievement: AwardIcon,
+  ticket: LifeBuoyIcon,
+  feedback: MessageSquareIcon,
+  general: BellIcon
+};
 
 export type TopbarLink = {
   to: string;
@@ -33,6 +53,7 @@ export function PortalTopbar({
   helpLabel,
   name,
   subtitle,
+  avatarData = null,
   profileHref,
   profileLabel = 'My profile',
   profileIcon: ProfileIcon = UserIcon,
@@ -45,6 +66,7 @@ export function PortalTopbar({
   helpLabel: string;
   name: string;
   subtitle: string;
+  avatarData?: string | null;
   profileHref: string;
   profileLabel?: string;
   profileIcon?: React.ComponentType<{ className?: string }>;
@@ -57,10 +79,11 @@ export function PortalTopbar({
   const [failed, setFailed] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [announcementId, setAnnouncementId] = useState<number | null>(null);
+  const [visibleCount, setVisibleCount] = useState(8);
   const clusterRef = useRef<HTMLDivElement | null>(null);
 
   const unread = items.filter((item) => !item.readAt).length;
-  const initials = name.slice(0, 2).toUpperCase() || 'SP';
 
   // Load once, so the badge is correct before the panel is ever opened.
   useEffect(() => {
@@ -119,8 +142,12 @@ export function PortalTopbar({
   };
 
   // Opening a notice marks that one record read; the unread count drops at once.
+  // An announcement opens in a full detail dialog right here, without leaving
+  // the page. The server checks the audience again for that announcement id.
   const openNotification = async (item: NotificationItem) => {
     setBellOpen(false);
+    const targetAnnouncement = item.kind === 'announcement' ? announcementIdFromHref(item.href) : null;
+    if (targetAnnouncement) setAnnouncementId(targetAnnouncement);
     if (item.readAt) return;
     setItems((current) =>
       current.map((row) => (row.id === item.id ? { ...row, readAt: new Date().toISOString() } : row))
@@ -149,6 +176,7 @@ export function PortalTopbar({
     'absolute right-0 top-[calc(100%+10px)] overflow-hidden rounded-xl border border-line bg-surface shadow-pop sp-menu-in';
 
   return (
+    <>
     <div className="sticky top-0 z-30 hidden items-center justify-between gap-4 border-b border-line/80 bg-canvas/85 px-6 py-3 backdrop-blur-xl lg:flex lg:px-8">
       <div className="min-w-0">
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[11px] text-faint">
@@ -174,6 +202,7 @@ export function PortalTopbar({
             onClick={() => {
               setBellOpen((current) => !current);
               setProfileOpen(false);
+              setVisibleCount(8);
             }}
             aria-expanded={bellOpen}
             aria-controls="topbar-notifications"
@@ -236,13 +265,19 @@ export function PortalTopbar({
 
                 {!loading && !failed && items.length > 0 && (
                   <ul className="divide-y divide-line/70">
-                    {items.slice(0, 8).map((item) => {
+                    {items.slice(0, visibleCount).map((item) => {
+                      const Icon = KIND_ICONS[item.kind ?? 'general'] ?? BellIcon;
+                      const isAnnouncement = item.kind === 'announcement' && Boolean(announcementIdFromHref(item.href));
                       const content = (
                         <>
                           <span
                             aria-hidden
-                            className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${item.readAt ? 'bg-line' : 'bg-brand'}`}
-                          />
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                              item.readAt ? 'bg-surface2 text-faint' : 'bg-brand text-white'
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
                           <span className="min-w-0">
                             <span className="block text-[12.5px] font-medium leading-snug text-ink">
                               {item.title}
@@ -264,11 +299,11 @@ export function PortalTopbar({
                             item.readAt ? 'bg-surface' : 'bg-brand-soft/50'
                           }`}
                         >
-                          {item.href ? (
+                          {item.href && !isAnnouncement ? (
                             <Link
                               to={item.href}
                               onClick={() => void openNotification(item)}
-                              className="flex min-w-0 flex-1 gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-surface2/60"
+                              className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 hover:bg-surface2/60"
                             >
                               {content}
                             </Link>
@@ -276,7 +311,7 @@ export function PortalTopbar({
                             <button
                               type="button"
                               onClick={() => void openNotification(item)}
-                              className="flex min-w-0 flex-1 gap-2.5 rounded-md px-1.5 py-1.5 text-left hover:bg-surface2/60"
+                              className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-surface2/60"
                             >
                               {content}
                             </button>
@@ -293,6 +328,17 @@ export function PortalTopbar({
                       );
                     })}
                   </ul>
+                )}
+                {!loading && !failed && items.length > visibleCount && (
+                  <div className="border-t border-line px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((count) => count + 8)}
+                      className="w-full rounded-md py-1 text-[11.5px] font-medium text-brand-dark hover:bg-brand-soft"
+                    >
+                      Show older notifications
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -320,12 +366,7 @@ export function PortalTopbar({
             aria-controls="topbar-profile"
             className="flex items-center gap-2.5 rounded-full border border-transparent py-1 pl-1 pr-2.5 text-left transition-colors hover:border-line hover:bg-surface"
           >
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[11.5px] font-semibold text-brand-dark"
-            >
-              {initials}
-            </span>
+            <Avatar name={name} src={avatarData} size="sm" />
             <span className="hidden min-w-0 xl:block">
               <span className="block max-w-[140px] truncate text-[12.5px] font-medium leading-tight text-ink">{name}</span>
               <span className="block max-w-[140px] truncate text-[10.5px] leading-tight text-faint">{subtitle}</span>
@@ -379,5 +420,7 @@ export function PortalTopbar({
         </div>
       </div>
     </div>
+    <AnnouncementModal announcementId={announcementId} onClose={() => setAnnouncementId(null)} />
+    </>
   );
 }

@@ -273,6 +273,47 @@ export function askAgent({ question = '', profile = null } = {}) {
     );
   }
 
+  // Activity score and feedback questions use the student's saved evaluation
+  // records. They never claim that a score proves ability or decides a career.
+  const wantsActivityFeedback =
+    /\b(score|scores|feedback|evaluation|evaluated|my activity|my activities|my work|my answer|my submission|what did i miss|why did i get|improve my activity)\b/i.test(
+      text
+    );
+  if (wantsActivityFeedback && profile?.programme) {
+    const programme = profile.programme;
+    const evaluated = (programme.activities ?? []).filter((activity) => activity.score);
+    if (evaluated.length) {
+      const latest = evaluated[evaluated.length - 1];
+      const answer = [
+        `I can read your saved activity evaluations. Your programme has ${evaluated.length} evaluated ${evaluated.length === 1 ? 'activity' : 'activities'}, with ${programme.progress.completed} of ${programme.progress.total} approved so far.`,
+        `**${latest.title}**: ${latest.score.score} of ${latest.score.maxScore} (${latest.score.percent}%). ${
+          latest.evaluationStatus === 'requires_review'
+            ? 'The automatic check was not certain about this work, so ask your teacher to go through it with you.'
+            : latest.evaluationStatus === 'failed'
+              ? 'The automatic check did not finish. Your work is saved; try it again on the activity page.'
+              : ''
+        }`.trim()
+      ];
+      if (latest.strengths?.length) answer.push(`Strengths shown: ${latest.strengths.join('; ')}.`);
+      if (latest.missing?.length) answer.push(`Not shown yet: ${latest.missing.join('; ')}.`);
+      if (latest.improvements?.length) answer.push(`Next step suggested by the check: ${latest.improvements.slice(0, 2).join(' ')}`);
+      answer.push(
+        'This score comes from local text analysis of your answer against the activity rubric. It is feedback for this piece of work, not a grade, not proof of your permanent ability, and it does not decide your future career.'
+      );
+      return {
+        ...base,
+        intent: 'skills_improve',
+        intentLabel: INTENTS.skills_improve,
+        answer,
+        confidence: 0.8,
+        citations: [],
+        retrieved: [],
+        followUps: ['What should I do next?', 'Which activities are in my improvement programme?', 'What skills should I improve?'],
+        limitation: 'Activity scores are automatic draft rubric checks, not teacher-graded marks. Ask your teacher for human review.'
+      };
+    }
+  }
+
   let answer = [];
   let retrieved = [];
   let followUps = [];
@@ -386,18 +427,29 @@ export function askAgent({ question = '', profile = null } = {}) {
     followUps = ['What electives are under the STEM cluster?', 'What is the difference between a strand and a cluster?'];
   } else if (intent === 'skills_improve') {
     const focus = Array.isArray(profile?.development) ? profile.development.slice(0, 3) : [];
+    const failed = (profile?.programme?.activities ?? []).filter((activity) => activity.score && activity.score.percent < 60);
     if (focus.length) {
       answer.push('From your latest assessment, these areas scored lower in that attempt. A lower score describes your answers that day, not a limit on what you can learn.');
       for (const area of focus) {
         answer.push(`**${area.label}** — ${area.developing ?? area.description ?? 'practise this area in a small activity.'}`);
       }
-    } else {
+    }
+    if (failed.length) {
+      answer.push('Your saved activity evaluations also point to areas to practise.');
+      for (const activity of failed.slice(0, 2)) {
+        const gaps = (activity.missing ?? []).slice(0, 2).join('; ');
+        answer.push(
+          `**${activity.title}** scored ${activity.score.percent}%${gaps ? `. Not shown yet: ${gaps}` : ''}. Open the activity to read the full feedback and resubmit when ready.`
+        );
+      }
+    }
+    if (!focus.length && !failed.length) {
       answer.push(
         'Choose one skill and practise it in a small, finished piece of work. The STRANDPATH activity library has short activities for communication, analysis, persistence, technology and people skills.'
       );
     }
     answer.push('Your improvement programme page shows the activities matched to your own results.');
-    followUps = ['Which activities are in my improvement programme?', 'How do I know if an activity was approved?'];
+    followUps = ['Why did my activity get this score?', 'Which activities are in my improvement programme?', 'How do I know if an activity was approved?'];
   } else if (intent === 'alternative_route') {
     const career = recommendCareers(profile, { question: text, limit: 1 })[0]?.career ?? null;
     answer.push(

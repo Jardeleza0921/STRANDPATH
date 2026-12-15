@@ -39,6 +39,12 @@ function ActivityRow({ activity }: { activity: ProgrammeActivity }) {
             <Chip tone={meta.tone}>{meta.label}</Chip>
             <span className="text-[11.5px] text-muted">{activity.targetCategoryLabel}</span>
             <span className="text-[11.5px] text-faint">{activity.minutes} min</span>
+            {activity.submission?.evaluation && activity.submission.evaluation.evaluationStatus !== 'failed' && (
+              <Chip tone={activity.submission.evaluation.percent >= 60 ? 'success' : 'warn'}>
+                Score {activity.submission.evaluation.percent}% ({activity.submission.evaluation.score}/
+                {activity.submission.evaluation.maxScore})
+              </Chip>
+            )}
           </div>
           <h3 className="mt-1.5 text-[15.5px] font-semibold text-ink">{activity.title}</h3>
           <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{activity.instructions}</p>
@@ -277,6 +283,55 @@ export function Program() {
                 <ScoreBar percent={progress?.percent ?? 0} tone="success" label="Approved programme activities" />
               </div>
             </div>
+
+            {program.scores && (
+              <div className="mt-5 border-t border-line pt-4">
+                <h3 className="text-[13px] font-semibold text-ink">Activity scores from your saved evaluations</h3>
+                <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">
+                  Completion and score are separate. An approved activity counts toward progress even when its score is low. Pending and failed checks are not scored.
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    { label: 'Evaluated', value: program.scores.evaluated },
+                    { label: 'Awaiting check', value: program.scores.awaitingEvaluation },
+                    { label: 'Needs teacher review', value: program.scores.requiresReview },
+                    {
+                      label: 'Average score',
+                      value: program.scores.averagePercent === null ? '—' : `${program.scores.averagePercent}%`
+                    }
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-md border border-line bg-canvas px-3.5 py-3">
+                      <p className="text-[19px] font-semibold tabular-nums leading-none text-ink">{item.value}</p>
+                      <p className="mt-1 text-[11.5px] text-muted">{item.label}</p>
+                    </div>
+                  ))}
+                </div>
+                {(program.scores.strengths.length > 0 || program.scores.needsImprovement.length > 0) && (
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    {program.scores.strengths.length > 0 && (
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">Strengths shown in your work</p>
+                        <ul className="mt-1.5 space-y-1 text-[12.5px] text-ink">
+                          {program.scores.strengths.map((item) => (
+                            <li key={item.label}>• {item.label} <span className="text-faint">({item.count})</span></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {program.scores.needsImprovement.length > 0 && (
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">Areas to improve</p>
+                        <ul className="mt-1.5 space-y-1 text-[12.5px] text-ink">
+                          {program.scores.needsImprovement.map((item) => (
+                            <li key={item.label}>• {item.label} <span className="text-faint">({item.count})</span></li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </Card>
 
           {activities.length === 0 ? (

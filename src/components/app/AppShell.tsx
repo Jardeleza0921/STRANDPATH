@@ -17,7 +17,6 @@ import {
   ListChecksIcon,
   LogOutIcon,
   MailWarningIcon,
-  MegaphoneIcon,
   MenuIcon,
   MessageCircleIcon,
   RefreshCwIcon,
@@ -39,6 +38,7 @@ import { PortalTopbar } from '../nav/PortalTopbar';
 import { SignOutDialog } from '../ui/SignOutDialog';
 import { lockBodyScroll, unlockBodyScroll } from '../../lib/scrollLock';
 import { NotificationsButton } from '../nav/NotificationsButton';
+import { Avatar } from '../ui/Avatar';
 
 // Grouped so the sidebar never becomes a flat list of twelve unrelated links.
 // Every entry is an existing route; nothing was renamed into a new behaviour.
@@ -84,7 +84,9 @@ const groups: PortalNavGroup[] = [
   {
     id: 'updates',
     label: 'Updates',
-    items: [{ to: '/app/announcements', label: 'Announcements', icon: MegaphoneIcon }]
+    // The notification bell shows announcements and all activity notices. The
+    // full history page stays available for reading older notices.
+    items: [{ to: '/app/notifications', label: 'Notifications', icon: BellIcon }]
   },
   {
     id: 'growth',
@@ -124,6 +126,7 @@ function resolveTitle(pathname: string) {
   if (pathname === '/app/strands/compare') return 'Compare strands';
   if (/^\/app\/strands\/.+$/.test(pathname)) return 'Strand detail';
   if (/^\/app\/program\/activities\/.+$/.test(pathname)) return 'Activity';
+  if (pathname === '/app/announcements') return 'Announcements';
   const match = groups
     .flatMap((group) => group.items)
     .filter((item) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`)))
@@ -133,7 +136,7 @@ function resolveTitle(pathname: string) {
 
 export function AppShell() {
   const { pathname } = useLocation();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [open, setOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -165,6 +168,7 @@ export function AppShell() {
 
   const close = () => setOpen(false);
   const initials = user?.name?.slice(0, 2).toUpperCase() ?? 'SP';
+  const avatarData = profile?.avatarData ?? null;
 
   // `showBrand` is false inside the mobile drawer, where the header already
   // shows the logo directly above the panel.
@@ -209,12 +213,16 @@ export function AppShell() {
       </div>
 
       <div className="mt-3 flex items-center gap-3 rounded-lg bg-white/10 px-3 py-3">
-        <span
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-[12px] font-semibold text-panel-ink"
-          aria-hidden
-        >
-          {initials}
-        </span>
+        {avatarData ? (
+          <img src={avatarData} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-[12px] font-semibold text-panel-ink"
+            aria-hidden
+          >
+            {initials}
+          </span>
+        )}
         <div className="min-w-0">
           <p className="truncate text-[13px] font-medium text-panel-ink">{user?.name}</p>
           <p className="truncate text-[11px] text-panel-muted">Student account</p>
@@ -264,6 +272,7 @@ export function AppShell() {
           helpLabel="Get help"
           name={user?.name ?? 'Student'}
           subtitle="Student account"
+          avatarData={avatarData}
           profileHref="/app/profile"
           links={[
             { to: '/app/settings', label: 'Settings', icon: SettingsIcon },
@@ -293,9 +302,9 @@ export function AppShell() {
               to="/app/profile"
               onClick={close}
               aria-label="My profile"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/10 text-[11px] font-semibold text-panel-ink"
             >
-              {initials}
+              {avatarData ? <Avatar name={user?.name ?? 'Student'} src={avatarData} size="sm" className="ring-0" /> : initials}
             </Link>
           </div>
         </header>

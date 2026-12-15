@@ -16,6 +16,8 @@ import { DashboardData, NotificationItem } from '../../types/api';
 import type { DevelopmentBundle } from '../../development/load';
 import { loadDevelopment } from '../../development/load';
 import { Button } from '../../components/ui/Button';
+import { Avatar } from '../../components/ui/Avatar';
+import { AnnouncementModal } from '../../components/nav/AnnouncementModal';
 import {
   Alert,
   Card,
@@ -34,7 +36,9 @@ export function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [development, setDevelopment] = useState<DevelopmentBundle | null>(null);
   const [notices, setNotices] = useState<NotificationItem[]>([]);
+  const [recentActivity, setRecentActivity] = useState<NotificationItem[]>([]);
   const [announcement, setAnnouncement] = useState<{ id: number; title: string; summary: string; categoryLabel: string; pinned: boolean } | null>(null);
+  const [openAnnouncementId, setOpenAnnouncementId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -52,7 +56,10 @@ export function Dashboard() {
   useEffect(() => {
     api
       .get<{ notifications: NotificationItem[] }>('/notifications')
-      .then((result) => setNotices(result.notifications.filter((item) => !item.readAt).slice(0, 3)))
+      .then((result) => {
+        setNotices(result.notifications.filter((item) => !item.readAt).slice(0, 3));
+        setRecentActivity(result.notifications.slice(0, 6));
+      })
       .catch(() => undefined);
     api
       .get<{ announcements: { id: number; title: string; summary: string; categoryLabel: string; pinned: boolean }[] }>('/announcements')
@@ -83,6 +90,47 @@ export function Dashboard() {
   const assessmentStages = (data.assessment.preSubmitted > 0 ? 1 : 0) + (data.assessment.postSubmitted > 0 ? 1 : 0);
   const assessmentPercent = assessmentStages * 50;
   const inProgress = data.assessment.inProgress;
+  const programme = data.program;
+  const programmeScores = programme?.scores ?? null;
+  const activities = programme?.activities ?? [];
+  const reviseActivity = activities.find((activity) => activity.status === 'needs_revision');
+  const openActivity =
+    activities.find((activity) => activity.status === 'in_progress') ??
+    activities.find((activity) => activity.status === 'not_started');
+  const nextActions: { label: string; detail: string; to: string }[] = [];
+  if (inProgress) {
+    nextActions.push({
+      label: 'Continue your assessment',
+      detail: 'Your saved answers are waiting.',
+      to: `/app/assessment/${inProgress.id}/q/1`
+    });
+  }
+  if (reviseActivity) {
+    nextActions.push({
+      label: `Revise: ${reviseActivity.title}`,
+      detail: 'Read the feedback and resubmit your work.',
+      to: `/app/program/activities/${reviseActivity.id}`
+    });
+  }
+  if (openActivity) {
+    nextActions.push({
+      label: `${openActivity.status === 'in_progress' ? 'Continue' : 'Start'}: ${openActivity.title}`,
+      detail: `${openActivity.targetCategoryLabel} · ${openActivity.minutes} min`,
+      to: `/app/program/activities/${openActivity.id}`
+    });
+  }
+  if (!latest) {
+    nextActions.push({ label: 'Take the pre-assessment', detail: 'Your baseline unlocks results and a programme.', to: '/app/assessment' });
+  } else if (!data.selectedStrand) {
+    nextActions.push({ label: 'Review results and choose a strand', detail: 'Your choice builds a preparation programme.', to: '/app/results' });
+  }
+  if (data.reassessment?.due && !data.reassessment.completed) {
+    nextActions.push({ label: 'Take the follow-up assessment', detail: 'Compare your answers with your baseline. It is optional.', to: '/app/post-assessment' });
+  }
+  if (!reviseActivity && !openActivity && programme?.status === 'completed') {
+    nextActions.push({ label: 'Explore careers and curriculum', detail: 'Look at career records and SHS clusters.', to: '/app/careers' });
+  }
+  const keyActions = nextActions.slice(0, 4);
   const assessmentCaption =
     inProgress && inProgress.total
       ? `Current attempt ${inProgress.answeredCount ?? 0} of ${inProgress.total} answered`
@@ -102,6 +150,26 @@ export function Dashboard() {
         }
       />
 
+      <Card className="mt-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <Avatar name={data.user.name} src={data.profile?.avatarData ?? null} size="lg" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Student overview</p>
+            <h2 className="mt-0.5 text-[18px] font-semibold tracking-[-0.01em] text-ink">Welcome, {data.user.name}.</h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+              {[data.profile?.gradeLevel, data.profile?.school ?? data.profile?.city].filter(Boolean).join(' · ') ||
+                'Grade and school are not set yet.'}{' '}
+              {programme
+                ? `Your ${programme.strandSlug.toUpperCase()} programme has ${programme.progress.completed} of ${programme.progress.total} activities approved.`
+                : latest
+                  ? 'Your baseline is recorded. Choose a strand to build your programme.'
+                  : 'Start with the pre-assessment to record your baseline.'}
+            </p>
+          </div>
+          <Button to="/app/profile" variant="secondary" size="sm">View profile</Button>
+        </div>
+      </Card>
+
       {data.stage && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3">
           <p className="text-[12.5px] text-ink">
@@ -115,9 +183,10 @@ export function Dashboard() {
 
       {announcement && (
         <div className="mt-4">
-          <Link
-            to={`/app/announcements?announcement=${announcement.id}`}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3 transition-colors hover:border-brand"
+          <button
+            type="button"
+            onClick={() => setOpenAnnouncementId(announcement.id)}
+            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-left transition-colors hover:border-brand"
           >
             <span className="min-w-0">
               <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-brand-dark">
@@ -127,9 +196,10 @@ export function Dashboard() {
               <span className="mt-0.5 line-clamp-1 block text-[12px] text-muted">{announcement.summary}</span>
             </span>
             <ArrowRightIcon className="h-4 w-4 shrink-0 text-faint" aria-hidden />
-          </Link>
+          </button>
         </div>
       )}
+      <AnnouncementModal announcementId={openAnnouncementId} onClose={() => setOpenAnnouncementId(null)} />
 
       {notices.length > 0 && (
         <div className="mt-6">
@@ -150,6 +220,83 @@ export function Dashboard() {
           </div>
         </div>
       )}
+
+      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+        <Card className="p-5">
+          <h2 className="text-[14px] font-semibold text-ink">What needs attention</h2>
+          {keyActions.length === 0 ? (
+            <p className="mt-2 text-[12.5px] leading-relaxed text-muted">Nothing is waiting right now. Explore the career directory or curriculum for your next idea.</p>
+          ) : (
+            <ul className="mt-3 space-y-2.5">
+              {keyActions.map((action) => (
+                <li key={action.to + action.label}>
+                  <Link to={action.to} className="group block rounded-md border border-line bg-canvas px-3 py-2.5 transition-colors hover:border-brand">
+                    <span className="block text-[12.5px] font-medium text-ink group-hover:text-brand-dark">{action.label}</span>
+                    <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted">{action.detail}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[14px] font-semibold text-ink">Learning overview</h2>
+            <Link to="/app/program" className="text-[11.5px] font-medium text-brand hover:underline">Programme</Link>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <div className="rounded-md border border-line bg-canvas px-3 py-2">
+              <p className="text-[17px] font-semibold tabular-nums leading-none text-ink">{programme?.progress.completed ?? 0}/{programme?.progress.total ?? 0}</p>
+              <p className="mt-1 text-[11px] text-muted">Activities approved</p>
+            </div>
+            <div className="rounded-md border border-line bg-canvas px-3 py-2">
+              <p className="text-[17px] font-semibold tabular-nums leading-none text-ink">{programme?.progress.awaitingReview ?? 0}</p>
+              <p className="mt-1 text-[11px] text-muted">Awaiting check</p>
+            </div>
+            <div className="rounded-md border border-line bg-canvas px-3 py-2">
+              <p className="text-[17px] font-semibold tabular-nums leading-none text-ink">
+                {programmeScores?.averagePercent !== null && programmeScores?.averagePercent !== undefined ? `${programmeScores.averagePercent}%` : '—'}
+              </p>
+              <p className="mt-1 text-[11px] text-muted">Average activity score</p>
+            </div>
+            <div className="rounded-md border border-line bg-canvas px-3 py-2">
+              <p className="text-[17px] font-semibold tabular-nums leading-none text-ink">{programmeScores?.evaluated ?? 0}</p>
+              <p className="mt-1 text-[11px] text-muted">Evaluated activities</p>
+            </div>
+          </div>
+          {programmeScores && programmeScores.strengths.length > 0 && (
+            <p className="mt-3 text-[12px] leading-relaxed text-ink">
+              <span className="font-semibold">Strengths shown:</span> {programmeScores.strengths.slice(0, 2).map((item) => item.label).join('; ')}.
+            </p>
+          )}
+          {programmeScores && programmeScores.needsImprovement.length > 0 && (
+            <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+              <span className="font-medium text-ink">To practise:</span> {programmeScores.needsImprovement.slice(0, 2).map((item) => item.label).join('; ')}.
+            </p>
+          )}
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[14px] font-semibold text-ink">Recent activity</h2>
+            <Link to="/app/notifications" className="text-[11.5px] font-medium text-brand hover:underline">All</Link>
+          </div>
+          {recentActivity.length === 0 ? (
+            <p className="mt-2 text-[12.5px] leading-relaxed text-muted">Your assessment and activity updates appear here.</p>
+          ) : (
+            <ul className="mt-3 space-y-2.5">
+              {recentActivity.slice(0, 4).map((item) => (
+                <li key={item.id} className="border-b border-line/70 pb-2 last:border-0 last:pb-0">
+                  <p className="text-[12px] font-medium leading-snug text-ink">{item.title}</p>
+                  <p className="mt-0.5 line-clamp-1 text-[11.5px] text-muted">{item.body}</p>
+                  <p className="mt-0.5 text-[10.5px] text-faint">{formatDate(item.createdAt, true)}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
 
       {inProgress && (
         <div className="mt-6">

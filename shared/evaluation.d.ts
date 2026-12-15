@@ -10,8 +10,11 @@ export interface EvaluatedCriterion {
   status: 'met' | 'partial' | 'missing';
   points: number;
   maxPoints: number;
+  weight: number;
   looksFor: string;
   matched: string[];
+  missing?: string[];
+  evidence?: string | null;
   required: boolean;
   requirementMet: boolean;
 }
@@ -34,8 +37,34 @@ export interface StrandEvaluationResult {
   strengths: string[];
   missing: string[];
   improvements: string[];
+  rubricVersion: string;
   rubricStatus: string;
+  evaluationStatus: 'evaluated' | 'requires_review' | 'failed';
+  evaluatedAt?: string | null;
+  criterionWeightsTotal: number;
 }
+
+export interface EvaluationSummary {
+  evaluated: number;
+  requiresReview: number;
+  failed: number;
+  averagePercent: number | null;
+  strengths: { label: string; count: number }[];
+  needsImprovement: { label: string; count: number }[];
+  recent: {
+    activitySlug: string;
+    activityTitle: string;
+    percent: number;
+    score: number;
+    maxScore: number;
+    evaluationStatus: string;
+    evaluatedAt: string | null;
+  }[];
+}
+
+export function summarizeEvaluations(
+  evaluations: (Partial<StrandEvaluationResult> | null | undefined)[]
+): EvaluationSummary;
 
 export interface EvaluationActivity {
   slug: string;

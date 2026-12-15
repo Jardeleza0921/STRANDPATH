@@ -17,6 +17,7 @@ import { api, errorMessage, formatDate } from '../../lib/api';
 import type { NotificationItem } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import { Card, ErrorState, LoadingBlock, PageHeader } from '../../components/ui/Primitives';
+import { AnnouncementModal, announcementIdFromHref } from '../../components/nav/AnnouncementModal';
 
 const kindMeta: Record<string, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
   assessment: { label: 'Assessment', icon: ClipboardListIcon },
@@ -41,6 +42,7 @@ export function Notifications({ audience = 'student' }: { audience?: 'student' |
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [announcementId, setAnnouncementId] = useState<number | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -210,7 +212,18 @@ export function Notifications({ audience = 'student' }: { audience?: 'student' |
                     <p className="mt-1.5 text-[11px] text-faint">{formatDate(item.createdAt, true)}</p>
 
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {item.href && (
+                      {item.kind === 'announcement' && announcementIdFromHref(item.href) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!item.readAt) markOne(item.id);
+                            setAnnouncementId(announcementIdFromHref(item.href));
+                          }}
+                          className="text-[12px] font-semibold text-brand hover:text-brand-dark"
+                        >
+                          Read announcement
+                        </button>
+                      ) : item.href ? (
                         <Link
                           to={item.href}
                           onClick={() => !item.readAt && markOne(item.id)}
@@ -218,7 +231,7 @@ export function Notifications({ audience = 'student' }: { audience?: 'student' |
                         >
                           Open
                         </Link>
-                      )}
+                      ) : null}
                       {!item.readAt && (
                         <button
                           type="button"
@@ -253,6 +266,7 @@ export function Notifications({ audience = 'student' }: { audience?: 'student' |
           </ul>
         )}
       </Card>
+      <AnnouncementModal announcementId={announcementId} onClose={() => setAnnouncementId(null)} />
     </div>
   );
 }

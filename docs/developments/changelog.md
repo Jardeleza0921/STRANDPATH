@@ -63,6 +63,19 @@ Commit `c26740a`.
 - Added a shared portal topbar with breadcrumb, alerts and profile menu.
 - Read activity answers against strand and activity criteria.
 
+## 2026-12-15 — Student experience
+
+- Added explicit rubric criterion weights (total 100%), evaluation status,
+  evidence quotes, append-only evaluation history, retry for failed checks and
+  a real activity-score summary on the programme and dashboard.
+- Added the profile picture, made Profile read-only and moved all allowed
+  profile editing into Profile Settings with separate security and privacy
+  sections.
+- Upgraded the notification bell with category icons, older-notification
+  loading and a full announcement dialog with server-side audience checks.
+- Added search, status and category filters plus score chips to the activity
+  list, and connected saved activity evaluations to the guidance assistant.
+
 ## 2026-12-08 — Privacy and growth
 
 - Made individual student records private to the student; administrators see

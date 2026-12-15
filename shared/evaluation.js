@@ -14,15 +14,15 @@
  * does not address the activity is returned instead of approved.
  */
 
-import { analyzeAnswer, coverage, hasCausal, hasNumber, hasUnit, tokenize, weightedCoverage } from './text-analysis.js';
-import { RUBRIC_VERSION, rubricFor, strandProfile } from './strand-rubrics.js';
+import { analyzeAnswer, coverage, evidenceFor, hasNumber, hasUnit, tokenize, weightedCoverage } from './text-analysis.js';
+import { RUBRIC_STATUS, RUBRIC_VERSION, rubricFor, strandProfile } from './strand-rubrics.js';
 import { validateAnswer } from './validation/answers.js';
 
 export const MIN_ANSWER_LENGTH = 40;
 export const PASS_SCORE = 60;
 export const CONFIDENCE_FLOOR = 0.6;
 export const RELEVANCE_FLOOR = 0.06;
-export const EVALUATION_VERSION = `built-in-${RUBRIC_VERSION}`;
+export const EVALUATION_VERSION = `built-in-1.1-rubric-${RUBRIC_VERSION}`;
 
 const WEIGHTS = { objectives: 3, completionCriteria: 2, title: 2, instructions: 1 };
 
@@ -79,6 +79,7 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
   const keyTerms = activityKeyTerms(activity);
   const relevance = weightedCoverage(keyTerms, tokens);
 
+  const rubricMax = rubric.criteria.reduce((sum, row) => sum + row.points, 0);
   const criteria = rubric.criteria.map((criterion) => {
     const match = coverage(criterion.terms, tokens);
     const required = requirementMet(criterion, answer, attachment);
@@ -103,14 +104,18 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
       status,
       points,
       maxPoints: criterion.points,
+      // Weight is the share of the total score this criterion carries.
+      weight: rubricMax ? Math.round((criterion.points / rubricMax) * 100) : 0,
       looksFor: criterion.looksFor,
       matched: match.matched,
+      missing: match.missing,
+      evidence: evidenceFor(answer, match.matched.length ? match.matched : criterion.terms),
       required: Boolean(criterion.requires),
       requirementMet: required
     };
   });
 
-  const maxScore = rubric.criteria.reduce((sum, row) => sum + row.points, 0);
+  const maxScore = rubricMax;
   let score = criteria.reduce((sum, row) => sum + row.points, 0);
   // An answer that barely touches the activity cannot score highly, even when a
   // few generic words happen to match a criterion.
@@ -160,7 +165,57 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
     strengths,
     missing: missing.map((row) => row.label),
     improvements,
-    rubricStatus: 'draft'
+    rubricVersion: RUBRIC_VERSION,
+    rubricStatus: RUBRIC_STATUS,
+    evaluationStatus: confidence < CONFIDENCE_FLOOR ? 'requires_review' : 'evaluated',
+    criterionWeightsTotal: criteria.reduce((sum, row) => sum + row.weight, 0)
+  };
+}
+
+/**
+ * Summarise saved evaluations from one programme. Only real, stored
+ * evaluations are counted. Pending and failed work is reported separately and
+ * never counted as a score of zero.
+ */
+export function summarizeEvaluations(evaluations) {
+  const list = (Array.isArray(evaluations) ? evaluations : []).filter(Boolean);
+  const scored = list.filter((row) => row.evaluationStatus !== 'failed' && Number.isFinite(Number(row.percent)));
+  const strengthCount = new Map();
+  const gapCount = new Map();
+  for (const row of scored) {
+    for (const label of row.strengths ?? []) strengthCount.set(label, (strengthCount.get(label) ?? 0) + 1);
+    for (const row2 of row.criteria ?? []) {
+      if (row2.status !== 'met') gapCount.set(row2.label, (gapCount.get(row2.label) ?? 0) + 1);
+    }
+  }
+  const ranked = (map) =>
+    [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 5)
+      .map(([label, count]) => ({ label, count }));
+  const averagePercent = scored.length
+    ? Math.round(scored.reduce((sum, row) => sum + Number(row.percent), 0) / scored.length)
+    : null;
+  return {
+    evaluated: scored.length,
+    requiresReview: list.filter((row) => row.evaluationStatus === 'requires_review').length,
+    failed: list.filter((row) => row.evaluationStatus === 'failed').length,
+    averagePercent,
+    strengths: ranked(strengthCount),
+    needsImprovement: ranked(gapCount),
+    recent: scored
+      .slice()
+      .sort((a, b) => String(b.evaluatedAt ?? '').localeCompare(String(a.evaluatedAt ?? '')))
+      .slice(0, 5)
+      .map((row) => ({
+        activitySlug: row.activitySlug,
+        activityTitle: row.activityTitle,
+        percent: row.percent,
+        score: row.score,
+        maxScore: row.maxScore,
+        evaluationStatus: row.evaluationStatus ?? 'evaluated',
+        evaluatedAt: row.evaluatedAt ?? null
+      }))
   };
 }
 
