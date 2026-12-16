@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { openDb } from '../db.js';
 import { seed } from '../seed.js';
 import { createApp } from '../app.js';
-import { ACTIVITY_RUBRICS } from '../../shared/strand-rubrics.js';
+import { sampleAnswer } from '../../scripts/evaluation-fixtures/index.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-test-'));
 const db = openDb(join(dir, 'test.db'));
@@ -205,19 +205,14 @@ test('strand selection and programme generation create persistent records', asyn
   assert.equal(again.body.reused, true);
   assert.equal(again.body.program.id, program.id);
 
-  const activity = program.activities[0];
+  const activity = program.activities.find((row) => row.slug === 'ict-static-page') ?? program.activities[0];
   const start = await c.request('POST', `/api/program-activities/${activity.id}/start`);
   assert.equal(start.body.status, 'in_progress');
 
   let responses = undefined;
   if (Array.isArray(activity.check)) responses = activity.check.map((q) => q.answer);
-  const rubric = ACTIVITY_RUBRICS[activity.slug];
-  const terms = [...new Set(rubric.criteria.flatMap((row) => row.terms))].slice(0, 12);
-  const answer =
-    `${activity.title}. ${rubric.criteria.map((row) => row.looksFor).join('. ')}. ` +
-    `I recorded 3 checks and 10 cm, because the table shows the result. Keywords: ${terms.join(', ')}.`;
   const submit = await c.request('POST', `/api/program-activities/${activity.id}/submit`, {
-    answer,
+    answer: sampleAnswer(activity.slug),
     responses
   });
   assert.equal(submit.status, 200);

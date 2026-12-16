@@ -8,18 +8,12 @@ import { openDb } from '../db.js';
 import { seed } from '../seed.js';
 import { createApp } from '../app.js';
 import { ACTIVITIES, STRANDS } from '../../shared/content.js';
-import { ACTIVITY_RUBRICS } from '../../shared/strand-rubrics.js';
+import { sampleAnswer } from '../../scripts/evaluation-fixtures/index.mjs';
 import { calculateProgress } from '../../shared/program.js';
 
-/** A complete answer that shows every criterion of an activity's rubric. */
+/** A realistic complete answer for each strand activity, from the audit fixtures. */
 function completeAnswer(activity) {
-  const rubric = ACTIVITY_RUBRICS[activity.slug];
-  if (!rubric) return `${activity.title} is finished and recorded in my notebook.`;
-  const terms = [...new Set(rubric.criteria.flatMap((row) => row.terms))].slice(0, 12);
-  return (
-    `${activity.title}. ${rubric.criteria.map((row) => row.looksFor).join('. ')}. ` +
-    `I recorded 3 checks and 10 cm, because the table shows the result. Keywords: ${terms.join(', ')}.`
-  );
+  return sampleAnswer(activity.slug) || `${activity.title} is finished and recorded in my notebook with dates and checked numbers.`;
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-program-'));
@@ -216,16 +210,16 @@ test('a student with a stored grade but no confirmation timestamp can confirm th
 });
 
 test('programme activities come from the selected strand only', async () => {
-  assessmentId = await completePreAssessment(student.client, 'ict');
+  assessmentId = await completePreAssessment(student.client, 'abm');
   const generated = await student.client.request('POST', '/api/programs/generate', {});
   assert.equal(generated.status, 201);
   program = generated.body.program;
-  assert.equal(program.strandSlug, 'ict');
+  assert.equal(program.strandSlug, 'abm');
   assert.ok(program.activities.length >= 2);
-  assert.ok(program.activities.every((activity) => activity.strandSlug === 'ict'));
+  assert.ok(program.activities.every((activity) => activity.strandSlug === 'abm'));
 
   const otherStrandTitles = new Set(
-    ACTIVITIES.filter((activity) => activity.strand && activity.strand !== 'ict').map((activity) => activity.title)
+    ACTIVITIES.filter((activity) => activity.strand && activity.strand !== 'abm').map((activity) => activity.title)
   );
   assert.ok(program.activities.every((activity) => !otherStrandTitles.has(activity.title)));
 });
@@ -233,7 +227,7 @@ test('programme activities come from the selected strand only', async () => {
 test('a draft saves, survives re-login, and does not count as complete', async () => {
   const activity = program.activities[0];
   const draft = await student.client.request('POST', `/api/program-activities/${activity.id}/draft`, {
-    answer: 'I started the page and wrote the structure, but I still need to test it on a phone.'
+    answer: 'I started the pricing table for my cookie pack, but I still need to check the break-even numbers.'
   });
   assert.equal(draft.status, 200);
   assert.equal(draft.body.submission.status, 'draft');
@@ -246,7 +240,7 @@ test('a draft saves, survives re-login, and does not count as complete', async (
   const reopen = await student.client.request('GET', `/api/program-activities/${activity.id}`);
   assert.equal(reopen.status, 200);
   assert.equal(reopen.body.submission.status, 'draft');
-  assert.match(reopen.body.submission.answer, /test it on a phone/);
+  assert.match(reopen.body.submission.answer, /break-even/);
 
   const current = await student.client.request('GET', '/api/programs/current');
   assert.equal(current.body.program.progress.completed, 0);
@@ -255,7 +249,7 @@ test('a draft saves, survives re-login, and does not count as complete', async (
 
 test('submitting validates work, attachments and the activity self-check', async () => {
   const activity = program.activities.find((row) => row.check?.length) ?? null;
-  assert.ok(activity, 'the ICT programme includes an activity with a self-check');
+  assert.ok(activity, 'the ABM programme includes an activity with a self-check');
 
   const short = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
     answer: 'too short'
@@ -292,7 +286,7 @@ test('submitting validates work, attachments and the activity self-check', async
   assert.match(incompleteCheck.body.submission.feedback, /self-check/i);
 
   const passed = await student.client.request('POST', `/api/program-activities/${activity.id}/submit`, {
-    answer: 'I built the page, tested it at phone width, and fixed the overflow I found.',
+    answer: sampleAnswer(activity.slug),
     responses: activity.check.map((question) => question.answer),
     attachment: {
       name: 'evidence.txt',

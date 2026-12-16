@@ -9,6 +9,7 @@
  * Usage: npm run test:evaluation
  */
 
+import process from 'node:process';
 import { ACTIVITIES } from '../shared/content.js';
 import { evaluateSubmission } from '../shared/evaluation.js';
 import { ACTIVITY_RUBRICS, STRAND_PROFILES, rubricFor } from '../shared/strand-rubrics.js';
@@ -69,7 +70,7 @@ const cases = [
     name: 'STEM: correct answer with different wording',
     slug: 'stem-control-the-variables',
     answer:
-      'Does changing the height of the ramp affect how far the toy car travels? I will change the ramp height. I will keep the same car, the same surface and the same starting point. I will measure the distance the car rolls. I will run three trials for each height and record every result in a table, including the surprising ones.',
+      'Does changing the ramp height affect how far a toy car travels? I will change only the ramp height. I will keep the same car, the same floor, and the same starting point. I will measure the distance from the end of the ramp to where the car stops. I ran three trials at each height: the low ramp gave 32 cm, 34 cm, and 33 cm; the high ramp gave 48 cm, 47 cm, and 49 cm. I recorded every result in a table, including the 49 cm result that surprised me.',
     status: 'approved',
     minScore: 7,
     maxScore: 10
@@ -126,7 +127,7 @@ const cases = [
     name: 'GAS: correct comparison of two sources',
     slug: 'gas-compare-two-sources',
     answer:
-      'The first source says the bridge closed on Monday because of repairs. The second source says it closed on Tuesday for the same reason. The second account leaves out the cost of the repairs. I trust the first one more because it quotes the engineer, so I find it more reliable.',
+      'Two articles reported the same fire at the market. The first source, a local news website, said the fire started in a rice stall at 4 am and no one was hurt. The second source, a radio report, stated that the fire started in a clothing stall at 5 am and two people were treated for smoke. The first report leaves out the cause of the fire, while the second includes a quote from the fire officer. The first article puts more emphasis on the damage to the stalls, and the second focuses on the response of the firefighters. The two sources disagree about where and when the fire started. I find the second report more reliable because it names the fire officer and gives a specific time.',
     status: 'approved',
     minScore: 6
   },
@@ -134,17 +135,17 @@ const cases = [
     name: 'ICT: correct build and test',
     slug: 'ict-static-page',
     answer:
-      'I made one HTML file with a heading, a paragraph and a list of three links. I added CSS in the page for spacing and one blue accent colour, without any framework. I opened it in the browser and checked it at phone width with the device toolbar. One problem I found was the links touching each other, and the fix was adding margin to each list item, which solved it.',
+      'File index.html:\n<!DOCTYPE html><html><head><style>body { font-family: sans-serif; line-height: 1.5; margin: 16px; color: #1f2937; background-color: #f8fafc; } a { color: #0f766e; }</style></head><body><h1>My Links</h1><p>A short page with useful school links.</p><ul><li><a href="https://example.com/library">Library</a></li><li><a href="https://example.com/canteen">Canteen</a></li><li><a href="https://example.com/calendar">Calendar</a></li></ul></body></html>\nI opened it in Chrome and checked it at 375 px phone width using the device toolbar. The links touched each other and the page overflowed sideways, so I found the problem and fixed it by adding margin: 8px 0 to each list item and setting padding: 0 on the list. After the change the links were easy to tap.',
     status: 'approved',
     minScore: 6
   },
   {
-    name: 'ICT: tree described but no check results',
+    name: 'ICT: tree described but no check results is returned',
     slug: 'ict-troubleshooting-tree',
     answer:
       'I drew a tree with the possible causes. First I checked the cable, then the router, then the laptop. Each branch is labelled and I wrote which one I would test first.',
-    status: 'approved',
-    maxScore: 7
+    status: 'needs_revision',
+    maxScore: 5
   },
   {
     // Feelings alone do not meet a critique task. The work is returned with
@@ -160,7 +161,7 @@ const cases = [
     name: 'Sports: correct plan with progression',
     slug: 'sports-four-week-plan',
     answer:
-      'I want to improve my endurance and I can safely run 10 minutes now. Week 1 I run 10 minutes three times, week 2 15 minutes, week 3 20 minutes and week 4 25 minutes. I keep rest days on Wednesday and Sunday so my body can recover. My obstacle is rain, and my response is to run the stairs inside. My coach checked the plan before I started.',
+      'I want to improve my endurance, and I can currently jog 10 minutes without stopping. I will increase the time slowly each week.\nWeek 1: jog 10 minutes on Mon/Wed/Fri; rest Tue/Sun; obstacle: rain, so I will use indoor stairs.\nWeek 2: jog 12 minutes on Mon/Wed/Fri; rest Tue/Sun; obstacle: exam, so I will jog before school.\nWeek 3: jog 15 minutes on Mon/Wed/Fri; rest Tue/Sun; obstacle: tired, so I will shorten to 8 minutes.\nWeek 4: jog 20 minutes on Mon/Wed/Fri; rest Tue/Sun; obstacle: missed session, so I will swap it to Saturday.\nMy PE teacher checked the plan on Monday and told me to keep the rest days.',
     status: 'approved',
     minScore: 6
   },

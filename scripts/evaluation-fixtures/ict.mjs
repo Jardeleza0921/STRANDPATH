@@ -1,0 +1,72 @@
+export default {
+  'ict-static-page': {
+    irrelevant:
+      'After lunch my classmates and I played a card game at the back of the room. We kept score on a sheet of paper and laughed when someone forgot the rules. The bell rang before we finished the second round. We agreed to continue the game tomorrow during recess and bring more cards.',
+    incorrect:
+      'I built a page with a heading, a paragraph, and three links inside repeated div elements. I did not use a list or any CSS. I opened it at phone width and found the links had no spacing, so I fixed it by adding margin: 8px.',
+    incomplete:
+      '<h1>My Links</h1><p>A short page for school links.</p><ul><li><a href="https://example.com/library">Library</a></li><li><a href="https://example.com/canteen">Canteen</a></li><li><a href="https://example.com/calendar">Calendar</a></li></ul>',
+    partial:
+      '<h1>My Links</h1><p>A short page for school links.</p><style>body { font-family: sans-serif; line-height: 1.5; margin: 16px; color: #0f766e; }</style><ul><li><a href="https://example.com/library">Library</a></li><li><a href="https://example.com/canteen">Canteen</a></li><li><a href="https://example.com/calendar">Calendar</a></li></ul>',
+    correctAlt:
+      'File index.html:\n<!DOCTYPE html><html><head><style>body { font-family: sans-serif; line-height: 1.5; margin: 16px; color: #1f2937; background-color: #f8fafc; } a { color: #0f766e; }</style></head><body><h1>My Links</h1><p>A short page with useful school links.</p><ul><li><a href="https://example.com/library">Library</a></li><li><a href="https://example.com/canteen">Canteen</a></li><li><a href="https://example.com/calendar">Calendar</a></li></ul></body></html>\nI opened it in Chrome and checked it at 375 px phone width using the device toolbar. The links touched each other and the page overflowed sideways, so I found the problem and fixed it by adding margin: 8px 0 to each list item and setting padding: 0 on the list. After the change the links were easy to tap.',
+    correctFull:
+      'I made one file called index.html with this structure:\n<!DOCTYPE html>\n<html><head><title>Study Links</title><style>body { margin: 20px; padding: 12px; line-height: 1.6; color: #1f2937; background-color: #f1f5f9; } ul { padding-left: 20px; } a { color: #0f766e; }</style></head><body><h1>Study Links</h1><p>Three links I use every week.</p><ul><li><a href="https://example.com/notes">Notes</a></li><li><a href="https://example.com/practice">Practice</a></li><li><a href="https://example.com/calendar">Calendar</a></li></ul></body></html>\nI tested it in a browser at 360 px phone width using the device toolbar. The problem I saw was that the heading was cut off and the links ran off the screen. I fixed it by changing padding on the list and setting max-width: 100% on the page. The links stayed inside the screen after the change.'
+  },
+  'ict-troubleshooting-tree': {
+    irrelevant:
+      'On Sunday my brother and I washed my father’s bicycle. We used a bucket of soapy water and an old toothbrush for the chain. The bike looked shiny after we dried it with a towel. My father was happy and gave us money to buy cold drinks at the store.',
+    incorrect:
+      'Fault: the printer will not print. I drew a tree with possible causes: if the power is off check the plug; if the cable is loose check the port; if the queue is stuck clear it. First I would check the power because it is cheapest. I did not run any real checks on the printer. I think the next branch is the cable because it is easy.',
+    incomplete:
+      'I chose the printer fault. My tree has these branches:\n1. Power: if the light is off, check the cable.\n2. Cable: if the cable is loose, test the port.\n3. Queue: if a job is stuck, clear it.\nI have not run any checks or decided what to test after that.',
+    partial:
+      'Fault: the printer in our computer lab will not print. Tree:\n1. Power: if the light is off, check the power cable.\n2. Connection: if the cable is loose, plug it into another USB port.\n3. Queue: if a job is stuck, cancel it and print a test page.\nI started with the power check first because it is free and takes five seconds. I have not run the three checks or chosen the next branch yet.',
+    correctAlt:
+      'Fault: the printer in our computer lab will not print. Tree of possible causes:\n1. Power: if the printer light is off, check the power cable and switch.\n2. Connection: if the cable is loose, unplug it and plug it into another USB port.\n3. Queue: if the document is stuck in the queue, cancel it and print a test page.\nCheck 1: I checked the power cable; the printer light turned on, so power worked.\nCheck 2: I tested the USB cable in another port; the printer still did not respond.\nCheck 3: I opened the print queue and found an old failed job; I deleted it and the test page printed.\nI started with the power check first because it is free and takes five seconds. The next branch I would test is the print driver because the cable and queue checks passed, but the printer only works with the old driver.',
+    correctFull:
+      'Fault: the laptop will not charge. Troubleshooting tree:\n- Power source: if the outlet is dead, test another outlet.\n- Adapter: if the light on the brick is off, check the cable and try another adapter.\n- Port: if the plug is loose, test the other USB-C port.\nTest 1: I tested the outlet with my phone charger and it worked, so the outlet was fine.\nTest 2: I checked the adapter light and it stayed off, which showed the adapter was the problem.\nTest 3: I tested the other USB-C port with my sister’s charger and the laptop charged. I would test the adapter on another laptop next because it is the cheapest branch before buying a new one. I started with the outlet first because it costs nothing and takes one minute.'
+  },
+  'ict-request-trace': {
+    irrelevant:
+      'Our class prepared for the Filipino oral report by practising in small groups. My partner spoke too fast, so I told her to slow down and look at the audience. We timed each other with a phone. After three rounds we felt more confident and asked the teacher for one more practice session.',
+    incorrect:
+      'I opened the Network tab. The browser asked for the page and the server sent it back with status 200. The slowest request was 0.5 seconds. The largest file was 200 kB. I did not record five requests or their methods and sizes, so I could not fill in the table.',
+    incomplete:
+      'The browser asked the server for /index.html and received status 200. I only recorded two requests and did not write the table of five or find the slowest and largest files yet.',
+    partial:
+      'Requests from the Network tab:\nGET /index.html — 200 — 14 kB\nGET /style.css — 200 — 3 kB\nGET /script.js — 200 — 22 kB\nGET /logo.png — 200 — 48 kB\nGET /fonts.css — 200 — 9 kB\nThe slowest request was /logo.png at 420 ms. The largest file was /logo.png at 48 kB. I have not written the explanation of what the browser asked for and what came back yet.',
+    correctAlt:
+      'Requests:\nGET /index.html — 200 — 14 kB\nGET /style.css — 200 — 3 kB\nGET /script.js — 200 — 22 kB\nGET /logo.png — 200 — 48 kB\nGET /fonts.css — 200 — 9 kB\nThe slowest request was /logo.png at 420 ms. The largest file was /logo.png at 48 kB. The browser asked the server for the page, styles, script, image, and font file. The server responded with status 200 for each request and sent the files back, with the logo taking the longest.',
+    correctFull:
+      'Network panel results:\nGET /index.html — 200 — 8 kB\nGET /app.css — 200 — 12 kB\nGET /app.js — 200 — 65 kB\nGET /hero.png — 200 — 180 kB\nGET /font.woff2 — 200 — 30 kB\nGET /api/schedule — 304 — 1 kB\nThe slowest request was /hero.png at 640 ms. The largest file was /hero.png at 180 kB. The browser asked for the page first, then requested the CSS, script, image, font, and schedule data. The server returned status 200 for the files and status 304 for the schedule data, which came from the cache. The hero image took the longest because it is the largest file.'
+  },
+  'ict-inventory-sheet': {
+    irrelevant:
+      'During recess I watched the grade seven students practise their dance for the programme. The music was cut off twice because the speaker cable came loose. Their adviser clapped the beat until the sound worked again. I sat on the bleachers with my friends and cheered when they finished the routine.',
+    incorrect:
+      'I made a spreadsheet with ten items.\nItem 1: Pencil, qty 20, unit cost 8, total 160\nItem 2: Eraser, qty 15, unit cost 5, total 75\nItem 3: Notebook, qty 30, unit cost 25, total 750\nItem 4: Ruler, qty 10, unit cost 12, total 120\nItem 5: Ballpen, qty 40, unit cost 7, total 280\nItem 6: Folder, qty 25, unit cost 15, total 375\nItem 7: Glue, qty 8, unit cost 20, total 160\nItem 8: Scissors, qty 6, unit cost 35, total 210\nItem 9: Tape, qty 12, unit cost 10, total 120\nItem 10: Paper, qty 50, unit cost 4, total 200\nColumn D uses =B2*C2 filled down and the grand total uses =SUM(D2:D11). I added conditional formatting so any row with quantity less than reorder level 10 is highlighted red. I changed the quantity of Pencil from 20 to 25 and the row total updated from 160 to 200, while the grand total changed from 2450 to 2490. Check: 20 * 8 = 180.',
+    incomplete:
+      'For our school supply inventory I wrote four items on my sheet: Pencil, Eraser, Notebook, and Ruler. I have not added the quantity and unit cost columns, formulas, conditional formatting, or a test change yet.',
+    partial:
+      'School supply inventory:\nItem 1: Pencil, qty 20, unit cost 8, total 160\nItem 2: Eraser, qty 15, unit cost 5, total 75\nItem 3: Notebook, qty 30, unit cost 25, total 750\nItem 4: Ruler, qty 10, unit cost 12, total 120\nItem 5: Ballpen, qty 40, unit cost 7, total 280\nItem 6: Folder, qty 25, unit cost 15, total 375\nItem 7: Glue, qty 8, unit cost 20, total 160\nItem 8: Scissors, qty 6, unit cost 35, total 210\nItem 9: Tape, qty 12, unit cost 10, total 120\nItem 10: Paper, qty 50, unit cost 4, total 200\nI have not added formulas, conditional formatting, or tested a quantity change yet.',
+    correctAlt:
+      'School supply inventory:\nItem 1: Pencil, qty 20, unit cost 8, total 160\nItem 2: Eraser, qty 15, unit cost 5, total 75\nItem 3: Notebook, qty 30, unit cost 25, total 750\nItem 4: Ruler, qty 10, unit cost 12, total 120\nItem 5: Ballpen, qty 40, unit cost 7, total 280\nItem 6: Folder, qty 25, unit cost 15, total 375\nItem 7: Glue, qty 8, unit cost 20, total 160\nItem 8: Scissors, qty 6, unit cost 35, total 210\nItem 9: Tape, qty 12, unit cost 10, total 120\nItem 10: Paper, qty 50, unit cost 4, total 200\nColumn D uses the formula =B2*C2 filled down to D11, and the grand total in D12 uses =SUM(D2:D11). I added conditional formatting to the Total column so any row with quantity less than reorder level 10 is highlighted red. I changed the quantity of Pencil from 20 to 25; the row total updated from 160 to 200 and the grand total changed from 2450 to 2490.',
+    correctFull:
+      'My inventory sheet has these eleven items:\nItem 1: Pencil, qty 20, unit cost 8, total 160\nItem 2: Eraser, qty 15, unit cost 5, total 75\nItem 3: Notebook, qty 30, unit cost 25, total 750\nItem 4: Ruler, qty 10, unit cost 12, total 120\nItem 5: Ballpen, qty 40, unit cost 7, total 280\nItem 6: Folder, qty 25, unit cost 15, total 375\nItem 7: Glue, qty 8, unit cost 20, total 160\nItem 8: Scissors, qty 6, unit cost 35, total 210\nItem 9: Tape, qty 12, unit cost 10, total 120\nItem 10: Paper, qty 50, unit cost 4, total 200\nItem 11: Marker, qty 9, unit cost 18, total 162\nEach total uses =B2*C2, copied down the column. The grand total cell uses =SUM(D2:D12). I set conditional formatting on the quantity column so any cell less than reorder level 10 turns orange. I changed the quantity of Marker from 9 to 15, and its total updated from 162 to 270, while the grand total changed from 2612 to 2720.'
+  },
+  'ict-usability-check': {
+    irrelevant:
+      'The school choir practised in the covered court after class. We sang three songs for the foundation day programme. The teacher asked us to stand in two rows and watch her hand for the signal. My voice was tired by the end, but I enjoyed singing with my friends.',
+    incorrect:
+      'I watched my classmate use the school website to find the schedule. I helped him by pointing to the menu. He found it quickly without any trouble. On my sketch of the page I did not change anything because the page is already perfect, so I expect no improvement.',
+    incomplete:
+      'I chose the school website and the task of finding the class schedule for next week. I have not watched anyone try it yet, so I have no observation notes or sketch to revise.',
+    partial:
+      'App and task: I watched my classmate use the school website to find the schedule. I watched without helping. He paused at the home page, scrolled past the menu twice, and asked me where the schedule link was. He misclicked the announcements card before he found the schedule. I wrote down each hesitation, but I have not made a revised sketch or suggested a design change yet.',
+    correctAlt:
+      'App and task: I watched my classmate use the school website to find the schedule. I watched without helping. He paused at the home page, scrolled past the menu twice, and asked me where the schedule link was. He misclicked the announcements card before he found the schedule. I wrote down each hesitation in my notebook. On my sketch of the home page, I moved the schedule button into the top menu and labelled it Class Schedule in larger text. I expect this change to help because users will see the schedule link immediately instead of searching through announcements.',
+    correctFull:
+      'App and task: I watched my younger sister use the school canteen ordering page to find the weekly menu. I watched without helping. She tapped the announcements banner twice, scrolled to the bottom, then scrolled back up and asked me where the menu was. She paused for several seconds at the order button because she was not sure what it did. I wrote these observations in my notes. On my wireframe sketch I moved the menu link from the footer to the top bar and added a clearer label called Weekly Menu with a small food icon. I expect this change to help because users will see the menu immediately and will not need to scroll through announcements.'
+  }
+};

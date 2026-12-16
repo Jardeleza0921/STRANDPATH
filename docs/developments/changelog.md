@@ -3,6 +3,26 @@
 All dates are the commit dates in this repository. There are no version tags; the
 short commit hash identifies each change.
 
+## 2026-12-16 — Complete audit of all 31 activity evaluations
+
+- Added concrete evidence rules for every criterion of all 31 strand activities
+  in `shared/activity-rules.js`. A rubric-term keyword dump no longer passes any
+  activity; the previous keyword dump scored 10/10 on all 31.
+- Tightened the evaluator: mandatory evidence checks, wrong-calculation caps,
+  comma-aware arithmetic, alternate-wording acceptance and ambiguity review.
+  An irrelevant answer earns zero correctness credit.
+- Marked practical activities that produce a diagram, sketch, file or live
+  demonstration as Needs Review even when the written part is complete:
+  `stem-model-a-real-system`, `ict-usability-check`, `ad-sketchbook-week`,
+  `ad-critique-and-revise`, `ad-tool-drill` and `sports-coach-a-drill`.
+- Added per-strand realistic fixtures and a 291-case audit covering all 31
+  activities with random, keyword-stuffing, irrelevant, incorrect, incomplete,
+  partial, two correct wordings, ambiguous, self-check and attachment cases.
+- Published the generated coverage report at
+  `docs/evaluation-coverage-report.md`: 25 Verified, 6 Needs Review.
+- Updated server workflow tests to use realistic answers; the previous tests
+  used rubric keyword lists and passed because of the old weak matcher.
+
 ## 2026-12-16 — Re-evaluate legacy approvals and rebuild the result panel
 
 - Re-evaluate saved submissions that have no evaluation or an older evaluator

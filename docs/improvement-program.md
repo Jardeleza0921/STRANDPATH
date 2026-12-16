@@ -34,9 +34,10 @@ On submit:
 
 1. If the activity has a self-check, every question must be answered. A score below **60%** returns the work with the explanation for each missed question.
 2. The written response must be at least **40 characters**, or a file attachment must be present.
-3. The answer is read against the activity's own objectives, instructions, completion criteria and its draft rubric in `shared/strand-rubrics.js`.
+3. The answer is read against the activity's own objectives, instructions, completion criteria and its draft rubric in `shared/strand-rubrics.js`. Each of the 31 strand activities also has a concrete evidence rule in `shared/activity-rules.js`: the rule checks the numbers, dates, steps, code, calculations or explanations that each criterion asks for. A list of rubric words alone does not satisfy a rule.
 4. Irrelevant, repeated-noise, keyword-stuffed or off-topic text gets zero correctness credit and is returned for revision. The work is kept.
-5. A submission passes only when its result class is `correct` or `partially_correct`, the score is at least **60%**, no mandatory criterion is missing, no stated calculation is wrong, and relevance is at least the floor. Missing rubric data never approves work; it returns `needs_review`.
+5. A submission passes only when its result class is `correct` or `partially_correct`, the score is at least **60%**, no mandatory criterion is missing, no stated calculation is wrong, and relevance is at least the floor. A wrong stated calculation caps the score and marks the calculation criterion missing. Missing rubric data never approves work; it returns `needs_review`.
+6. Six practical activities need evidence the text checker cannot inspect: `stem-model-a-real-system`, `ict-usability-check`, `ad-sketchbook-week`, `ad-critique-and-revise`, `ad-tool-drill` and `sports-coach-a-drill`. The written evidence is scored, but the result is `needs_review` with `reviewRequired: true` so a teacher checks the diagram, sketch, file or demonstration before completion. An attachment with missing required written evidence also gives `needs_review`.
 
 The result includes an **advisory score** (for example 7 of 10), a result class (`correct`, `partially_correct`, `incorrect`, `irrelevant`, `incomplete` or `needs_review`), a status per criterion (`met`, `partial`, `missing`), mandatory flags, calculation errors, strengths, missing elements, next steps and a confidence value. The score is never a final grade, the criteria are marked `draft`, and a passing percentage cannot override a missing mandatory requirement.
 
@@ -53,9 +54,11 @@ The result includes an **advisory score** (for example 7 of 10), a result class 
 
 - Word matching cannot judge meaning the way a language model can. A correct answer that uses none of the expected vocabulary can score low, and a fluent but vague answer can score mid-range.
 - An opinion with no source or observation may be returned rather than scored, because it shares little vocabulary with the rubric.
-- Attachments are recorded, never read. They can lift a criterion to `partial`, nothing more.
-- The rubrics are a draft derived from existing activity content. They need subject-teacher review before any use as a grade.
-- No agreement study against human scoring has been run. Do not describe the evaluator as validated.
+- Attachments are recorded, never read or interpreted. A file name or attachment alone never earns correctness credit. An attempt with missing required written evidence goes to teacher review.
+- The concrete rules match evidence patterns in text. They cannot verify that a described diagram, sketch, file, experiment or live demonstration was really made or performed. Those six activities therefore stay at Needs Review even when the written evidence earns full marks.
+- There is no teacher review queue. A student with a practical activity stays uncompleted until a teacher reviews it outside the automatic check. Text-only activities in ABM, HUMSS, GAS, STEM and some ICT/Sports/Arts activities can complete automatically.
+- The rubrics and evidence rules are maintained from existing activity content. They need subject-teacher review before any use as a grade.
+- No agreement study against human scoring has been run. Do not describe the evaluator as validated. The full per-activity results are in `docs/evaluation-coverage-report.md`.
 
 Returned work is never counted, and passing work cannot be edited or submitted again (HTTP 409).
 

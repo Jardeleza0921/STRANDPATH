@@ -14,15 +14,16 @@
  * does not address the activity is returned instead of approved.
  */
 
-import { analyzeAnswer, coverage, evidenceFor, hasNumber, hasUnit, tokenize, weightedCoverage } from './text-analysis.js';
+import { analyzeAnswer, coverage, evidenceFor, hasNumber, hasUnit, sentences, tokenize, weightedCoverage } from './text-analysis.js';
 import { RUBRIC_STATUS, RUBRIC_VERSION, rubricFor, strandProfile } from './strand-rubrics.js';
+import { artifactReviewFor, criterionRuleFor, ruleFailure } from './activity-rules.js';
 import { validateAnswer } from './validation/answers.js';
 
 export const MIN_ANSWER_LENGTH = 40;
 export const PASS_SCORE = 60;
 export const CONFIDENCE_FLOOR = 0.6;
 export const RELEVANCE_FLOOR = 0.06;
-export const EVALUATION_VERSION = `built-in-1.3-rubric-${RUBRIC_VERSION}`;
+export const EVALUATION_VERSION = `built-in-1.4-rubric-${RUBRIC_VERSION}`;
 
 /** Result classes shown to students. */
 export const CLASSIFICATIONS = {
@@ -41,13 +42,13 @@ export const CLASSIFICATIONS = {
  */
 export function findCalculationErrors(answer) {
   const text = String(answer ?? '');
-  const pattern = /(-?\d+(?:\.\d+)?)\s*([+\-*x×÷/])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)/g;
+  const pattern = /(-?\d[\d,]*(?:\.\d+)?)\s*([+\-*x×÷/])\s*(-?\d[\d,]*(?:\.\d+)?)\s*=\s*(-?\d[\d,]*(?:\.\d+)?)/g;
   const errors = [];
   let match;
   while ((match = pattern.exec(text)) !== null) {
-    const left = Number(match[1]);
-    const right = Number(match[3]);
-    const stated = Number(match[4]);
+    const left = Number(match[1].replace(/,/g, ''));
+    const right = Number(match[3].replace(/,/g, ''));
+    const stated = Number(match[4].replace(/,/g, ''));
     const op = match[2];
     let expected = null;
     if (op === '+') expected = left + right;
@@ -126,6 +127,28 @@ function requirementMet(criterion, answer, attachment) {
 }
 
 /**
+ * A single line that lists most rubric terms with no real evidence is keyword
+ * stuffing, not student work. This guard catches the common case where filler
+ * words turn a term list into one sentence.
+ */
+function looksLikeKeywordDump(answer, tokens, rubric) {
+  const rubricTerms = new Set();
+  for (const criterion of rubric.criteria) {
+    for (const term of criterion.terms ?? []) {
+      for (const token of tokenize(term)) {
+        if (!/^\d+$/.test(token)) rubricTerms.add(token);
+      }
+    }
+  }
+  const content = tokens.filter((token) => !/^\d+$/.test(token));
+  const unique = new Set(content);
+  if (unique.size < 10) return false;
+  const termHits = [...unique].filter((token) => rubricTerms.has(token)).length;
+  const share = content.length ? content.filter((token) => rubricTerms.has(token)).length / content.length : 0;
+  return content.length >= 14 && termHits >= 10 && share >= 0.5 && sentences(answer).length <= 1;
+}
+
+/**
  * Score one submission against its activity rubric.
  * Returns null when the activity has no rubric, so callers can fall back.
  */
@@ -141,23 +164,44 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
   const quality = contentQuality(answer);
   if (quality.repeatedNoise || quality.keywordList) relevance = Math.min(relevance, 0.04);
 
+  const keywordDump = looksLikeKeywordDump(answer, tokens, rubric);
+  if (quality.repeatedNoise || quality.keywordList || keywordDump) relevance = Math.min(relevance, 0.04);
+  const concreteRubric = rubric.criteria.every((criterion) => Boolean(criterionRuleFor(activity.slug, criterion.id)));
+
   const rubricMax = rubric.criteria.reduce((sum, row) => sum + row.points, 0);
   const criteria = rubric.criteria.map((criterion) => {
     const match = coverage(criterion.terms, tokens);
+    const rule = criterionRuleFor(activity.slug, criterion.id);
+    const failure = ruleFailure(rule, answer, words);
     const required = requirementMet(criterion, answer, attachment);
     const hits = match.matched.length;
-    // Non-lexical signals of the type of work. They can lift a criterion from
-    // missing to partial. They never make a criterion "met" on their own.
-    const signals =
-      hits >= 1 &&
-      ((criterion.type === 'evidence' && /\d/.test(answer)) ||
-        (criterion.type === 'reasoning' && analysis.hasCausal));
-    const attachmentOnly = Boolean(attachment) && hits === 0;
-    const need = hitsNeeded(criterion.terms.length);
-    const effective = hits + (signals ? 1 : 0);
-    let status =
-      effective >= need ? 'met' : hits >= 1 || signals || attachmentOnly ? 'partial' : 'missing';
-    if (criterion.requires && !required) status = status === 'met' ? 'partial' : status;
+    const need = rule?.minHits ?? hitsNeeded(criterion.terms.length);
+    let status;
+    let requirementIssue = null;
+    if (rule) {
+      if (!failure && required) {
+        status = 'met';
+      } else if (failure && /^(Write a fuller|Keep this part|Write at least)/.test(failure)) {
+        // Partial effort on length or sentence count still earns partial credit.
+        status = 'partial';
+        requirementIssue = failure;
+      } else {
+        status = 'missing';
+        requirementIssue = failure ?? 'The required number or unit is missing.';
+      }
+    } else {
+      // Non-lexical signals of the type of work. They can lift a criterion from
+      // missing to partial. They never make a criterion "met" on their own.
+      const signals =
+        hits >= 1 &&
+        ((criterion.type === 'evidence' && /\d/.test(answer)) ||
+          (criterion.type === 'reasoning' && analysis.hasCausal));
+      const attachmentOnly = Boolean(attachment) && hits === 0;
+      const effective = hits + (signals ? 1 : 0);
+      status =
+        effective >= need ? 'met' : hits >= 1 || signals || attachmentOnly ? 'partial' : 'missing';
+      if (criterion.requires && !required) status = status === 'met' ? 'partial' : status;
+    }
     const points =
       status === 'met' ? criterion.points : status === 'partial' ? Math.round(criterion.points / 2) : 0;
     return {
@@ -174,38 +218,52 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
       evidence: evidenceFor(answer, match.matched.length ? match.matched : criterion.terms),
       required: Boolean(criterion.requires),
       requirementMet: required,
-      mandatory: Boolean(criterion.mandatory)
+      requirementIssue,
+      mandatory: Boolean(criterion.mandatory || rule?.mandatory)
     };
   });
 
   const maxScore = rubricMax;
   const calculationErrors = findCalculationErrors(answer);
   if (calculationErrors.length) {
-    // A stated sum that does not add up makes the numeric criterion unreliable.
-    const target = criteria.find(
-      (row) =>
-        row.requires === true ||
-        row.id === 'accuracy' ||
-        row.id === 'totals' ||
-        row.id === 'margin' ||
-        row.id === 'actuals'
-    );
-    if (target && target.status !== 'missing') {
+    // A stated sum that does not add up makes a numeric criterion unreliable.
+    const numericIds = [
+      'actual', 'balance', 'margin', 'difference', 'total', 'summary', 'cost', 'price',
+      'break', 'comparison', 'weights', 'check', 'requests', 'items', 'entries',
+      'sessions', 'measures', 'readings', 'trials'
+    ];
+    let target = null;
+    for (const part of numericIds) {
+      target = criteria.find((row) => row.status !== 'missing' && row.id.includes(part));
+      if (target) break;
+    }
+    target ??= criteria.find((row) => row.status !== 'missing' && row.required === true);
+    if (target) {
       target.status = 'missing';
       target.points = 0;
+      target.requirementIssue = `Check this calculation: ${calculationErrors[0]}`;
     }
   }
   let score = criteria.reduce((sum, row) => sum + row.points, 0);
-  // An answer that barely touches the activity cannot score highly, even when a
-  // few generic words happen to match a criterion.
-  if (relevance < 0.12) score = Math.min(score, Math.round(maxScore * 0.5));
+  if (calculationErrors.length) score = Math.min(score, Math.round(maxScore * 0.5));
+  // For derived rubrics, generic words can match criteria without real work.
+  // Concrete activity rules already measure the real evidence, so a different
+  // wording that satisfies every rule is not punished for low term overlap.
+  if (!concreteRubric && relevance < 0.12) score = Math.min(score, Math.round(maxScore * 0.5));
   let met = criteria.filter((row) => row.status === 'met');
   let partial = criteria.filter((row) => row.status === 'partial');
   let missing = criteria.filter((row) => row.status === 'missing');
   const attachmentOnly = Boolean(attachment) && words < 25 && met.length === 0;
+  const titleTokens = [...new Set(tokenize(activity?.title ?? '').filter((token) => token.length >= 3))];
+  const tokenSet = new Set(tokens);
+  const titleHits = titleTokens.filter((token) => tokenSet.has(token)).length;
+  const onTopic = titleTokens.length > 0 && titleHits >= Math.min(2, titleTokens.length);
   const irrelevant =
     !attachmentOnly &&
-    ((relevance < RELEVANCE_FLOOR && met.length === 0) || quality.repeatedNoise || quality.keywordList);
+    ((relevance < 0.15 && met.length === 0 && !onTopic) ||
+      quality.repeatedNoise ||
+      quality.keywordList ||
+      keywordDump);
   if (irrelevant && !attachmentOnly) {
     // An irrelevant answer earns no correctness credit at all.
     for (const row of criteria) {
@@ -236,27 +294,56 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
 
   const reviewReasons = [];
   if (reviewRequired) reviewReasons.push('The text is too short or too far from the activity to check with confidence.');
-  if (attachment && words < 40) reviewReasons.push('The evidence is in the attached file, which the built-in check does not read.');
+  if (attachment && (words < 40 || mandatoryMissing.length)) {
+    reviewReasons.push('Some evidence may be in the attached file, which the built-in check does not read. A teacher must review it.');
+  }
   if (missing.length === criteria.length) reviewReasons.push('None of the expected elements were found in the text.');
+  const artifactReason = artifactReviewFor(activity.slug);
+  if (artifactReason) reviewReasons.push(artifactReason);
+
+  const attachmentNeedsReview =
+    Boolean(attachment) &&
+    !attachmentOnly &&
+    mandatoryMissing.length > 0 &&
+    !irrelevant &&
+    calculationErrors.length === 0;
+  // A length-only partial is not concrete evidence that the task was done.
+  const hasConcreteCredit =
+    met.length > 0 ||
+    partial.some((row) => !/^(Write a fuller|Keep this part|Write at least)/.test(row.requirementIssue ?? ''));
 
   let classification;
   if (attachmentOnly) classification = 'needs_review';
   else if (irrelevant) classification = 'irrelevant';
   else if (calculationErrors.length) classification = 'incorrect';
+  else if (reviewRequired && !hasConcreteCredit) classification = 'needs_review';
   else if (mandatoryMissing.length) classification = 'incomplete';
-  else if (reviewRequired && met.length === 0 && partial.length === 0) classification = 'needs_review';
   else if (percent >= PASS_SCORE) classification = missing.length === 0 && partial.length <= 1 ? 'correct' : 'partially_correct';
   else if (met.length + partial.length > 0) classification = 'partially_correct';
   else classification = 'incorrect';
 
-  // A clear irrelevance or calculation error does not need teacher review:
-  // the result is already definitive and the student can revise it.
-  const finalReviewRequired = reviewRequired && !['irrelevant', 'incorrect'].includes(classification);
+  // Uncertainty must never turn into an automatic pass.
+  if (reviewRequired && ['correct', 'partially_correct'].includes(classification)) {
+    classification = 'needs_review';
+  }
+  // A complete answer for an activity that needs a diagram, sketch, file or
+  // live performance cannot be approved by text rules alone.
+  if (artifactReason && ['correct', 'partially_correct'].includes(classification)) {
+    classification = 'needs_review';
+  }
+  if (attachmentNeedsReview && classification !== 'irrelevant') {
+    classification = 'needs_review';
+  }
+
+  // Only needs_review withholds completion for teacher review. Irrelevant and
+  // incorrect results are definitive, and incomplete work is returned to the
+  // student for revision.
+  const finalReviewRequired = classification === 'needs_review';
   const strengths = met.map((row) => row.label).slice(0, 4);
   const improvements = [...mandatoryMissing, ...missing, ...partial]
     .filter((row, index, list) => list.findIndex((other) => other.id === row.id) === index)
     .slice(0, 4)
-    .map((row) => `Add or fix: ${row.looksFor}`);
+    .map((row) => (row.requirementIssue ? `${row.label}: ${row.requirementIssue} ${row.looksFor}` : `Add or fix: ${row.looksFor}`));
   for (const error of calculationErrors) {
     improvements.unshift(`Check the calculation: ${error}`);
   }
@@ -285,6 +372,7 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
     rubricVersion: RUBRIC_VERSION,
     rubricStatus: RUBRIC_STATUS,
     evaluationStatus: finalReviewRequired ? 'requires_review' : 'evaluated',
+    concreteCriteria: concreteRubric,
     criterionWeightsTotal: criteria.reduce((sum, row) => sum + row.weight, 0)
   };
 }
@@ -491,7 +579,7 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
     evaluation.percent >= PASS_SCORE &&
     evaluation.mandatoryMissing.length === 0 &&
     evaluation.calculationErrors.length === 0 &&
-    evaluation.relevance >= RELEVANCE_FLOOR;
+    (!evaluation.concreteCriteria || evaluation.relevance >= RELEVANCE_FLOOR);
 
   if (!passed) {
     const reasons = [];

@@ -11,6 +11,7 @@ import { createApp } from '../app.js';
 import { ACTIVITIES } from '../../shared/content.js';
 import { EVALUATION_VERSION, evaluateSubmission } from '../../shared/evaluation.js';
 import { ACTIVITY_RUBRICS } from '../../shared/strand-rubrics.js';
+import { sampleAnswer } from '../../scripts/evaluation-fixtures/index.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-student-'));
 const db = openDb(join(dir, 'student.db'));
@@ -139,8 +140,7 @@ test('every rubric carries explicit criterion weights that total 100 percent', (
 test('evaluation saves criterion weights, evidence, status and honest failures', () => {
   const activity = ACTIVITIES.find((row) => row.slug === 'stem-control-the-variables');
   const good = evaluateSubmission({
-    answer:
-      'Does changing the ramp height affect the distance the car travels? I will change the ramp height only. I will keep the same car and surface (control), measure the distance in cm, and run three trials for each height. I will record every result in a table, including any surprise.',
+    answer: sampleAnswer('stem-control-the-variables'),
     activity,
     strand: 'stem'
   });
@@ -399,8 +399,7 @@ test('submission saves a rubric score, evaluation history and programme score su
   programmeActivity = programme.activities.find((row) => row.slug === 'ict-static-page') ?? programme.activities[0];
   const responses = programmeActivity.check ? programmeActivity.check.map((q) => q.answer) : [];
   const submit = await student.client.request('POST', `/api/program-activities/${programmeActivity.id}/submit`, {
-    answer:
-      'I built one HTML file with a heading, a paragraph and a list of three links. I added CSS for spacing and one accent colour. I checked the page at phone width with the device toolbar. One problem was links touching, and the fix was adding margin, which solved it.',
+    answer: sampleAnswer(programmeActivity.slug),
     responses
   });
   assert.equal(submit.status, 200);

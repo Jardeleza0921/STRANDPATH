@@ -166,7 +166,7 @@ export function hasCausal(text) {
 }
 
 export function hasUnit(text) {
-  return /\b(cm|mm|m|km|g|kg|ml|l|s|sec|second|seconds|min|minute|minutes|hour|hours|day|days|peso|php|%|percent|degrees?|celsius)\b/i.test(
+  return /\b\d+(?:\.\d+)?\s*(?:°?c|cm|mm|m|km|g|kg|ml|l|s|sec|second|seconds|min|minute|minutes|hour|hours|day|days|peso|php|%|percent|degrees?|celsius)\b|\b(cm|mm|m|km|g|kg|ml|l|s|sec|second|seconds|min|minute|minutes|hour|hours|day|days|peso|php|%|percent|degrees?|celsius)\b/i.test(
     String(text ?? '')
   );
 }

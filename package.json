@@ -14,7 +14,7 @@
     "test": "node --test server/tests/*.test.js",
     "test:guidance": "node scripts/check-guidance.mjs",
     "test:development": "node scripts/check-development.mjs",
-    "test:evaluation": "node scripts/check-evaluation.mjs",
+    "test:evaluation": "node scripts/check-evaluation.mjs && node scripts/check-evaluation-audit.mjs",
     "test:agent": "node scripts/check-ml.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",

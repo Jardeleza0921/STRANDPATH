@@ -57,5 +57,7 @@ implemented yet.
 
 ## Tests
 
-- `npm run test:evaluation`: evaluator behaviour.
+- `npm run test:evaluation`: evaluator behaviour, plus the full 31-activity audit
+  with realistic submissions for every strand activity. The audit writes
+  `docs/evaluation-coverage-report.md`.
 - `npm run test:agent`: validation states, injection and gibberish checks.
