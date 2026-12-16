@@ -16,10 +16,10 @@ const statusTone = {
 } as const;
 
 const statusLabel = {
-  completed: 'Approved',
+  completed: 'Passed',
   submitted: 'Submitted',
   under_review: 'Under review',
-  needs_revision: 'Needs revision',
+  needs_revision: 'Not passed — revision required',
   in_progress: 'In progress',
   not_started: 'Not started'
 } as const;
@@ -117,7 +117,7 @@ export function Activities() {
               </div>
               <div className="text-right">
                 <p className="text-[12.5px] tabular-nums text-muted">
-                  {completed} of {activities.length} approved
+                  {completed} of {activities.length} passed
                 </p>
                 <p className="mt-0.5 text-[11.5px] text-faint">
                   {revising ? `${revising} needs revision` : 'All caught up'}
@@ -125,7 +125,7 @@ export function Activities() {
               </div>
             </div>
             <div className="mt-3">
-              <ScoreBar percent={program.progress.percent} tone="success" label="Approved programme activities" />
+              <ScoreBar percent={program.progress.percent} tone="success" label="Passed programme activities" />
             </div>
             {program.targetCategories.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -204,11 +204,17 @@ export function Activities() {
                             <ClockIcon className="h-3.5 w-3.5" aria-hidden />
                             {activity.minutes} min
                           </span>
-                          {activity.submission?.evaluation && activity.submission.evaluation.evaluationStatus !== 'failed' && (
-                            <Chip tone={activity.submission.evaluation.percent >= 60 ? 'success' : 'warn'}>
-                              {activity.submission.evaluation.percent}% ({activity.submission.evaluation.score}/{activity.submission.evaluation.maxScore})
-                            </Chip>
-                          )}
+                          {activity.submission?.evaluation &&
+                            activity.submission.evaluation.evaluationStatus !== 'failed' &&
+                            activity.submission.evaluation.maxScore > 0 && (
+                              <Chip tone={activity.status === 'completed' ? 'success' : 'warn'}>
+                                {activity.submission.evaluation.classification
+                                  ? `${activity.submission.evaluation.classification.replace('_', ' ')} · `
+                                  : ''}
+                                {activity.submission.evaluation.percent}% ({activity.submission.evaluation.score}/
+                                {activity.submission.evaluation.maxScore})
+                              </Chip>
+                            )}
                           <Chip tone={statusTone[activity.status]}>{statusLabel[activity.status]}</Chip>
                         </div>
                       </div>

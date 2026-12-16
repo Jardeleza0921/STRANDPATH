@@ -1,6 +1,6 @@
 # Improvement Program
 
-How the student Improvement Program, its strand-specific activity library, automatic completion checks and progress work in STRANDPATH. No administrator grades or reviews individual student work.
+How the student Improvement Program, its strand-specific activity library, built-in rubric evaluation and progress work in STRANDPATH. No administrator grades or reviews individual student work.
 
 ## Strand-specific activities
 
@@ -19,14 +19,14 @@ Submission status (`activity_submissions.status`):
 | Status | Meaning |
 | --- | --- |
 | `draft` | Saved by the student; editable; not complete |
-| `approved` | Passed the automatic completion check; counts toward progress |
-| `needs_revision` | Returned by the automatic check with specific feedback; editable and resubmittable |
+| `approved` | Passed the activity rubric and all passing rules; counts toward progress |
+| `needs_revision` | Not passed; returned with specific feedback; editable and resubmittable |
 
 Activity status is derived (`shared/program.js` → `deriveActivityStatus`):
 
 `not_started` → `in_progress` (draft) → `needs_revision` (loops back) or `completed` (approved).
 
-## Automatic completion check
+## Built-in rubric evaluation
 
 `shared/evaluation.js` is the single evaluator. The server and the browser-local backend call the same function. It is built-in text analysis, not an AI model and not a machine-learning model: no API key, no external service, no training data, no network request.
 
@@ -35,10 +35,10 @@ On submit:
 1. If the activity has a self-check, every question must be answered. A score below **60%** returns the work with the explanation for each missed question.
 2. The written response must be at least **40 characters**, or a file attachment must be present.
 3. The answer is read against the activity's own objectives, instructions, completion criteria and its draft rubric in `shared/strand-rubrics.js`.
-4. Work that shares almost no vocabulary with the activity, and meets none of its criteria, is returned with what the activity asks for. The work is kept; it is not marked wrong.
-5. Otherwise the submission is `approved` immediately.
+4. Irrelevant, repeated-noise, keyword-stuffed or off-topic text gets zero correctness credit and is returned for revision. The work is kept.
+5. A submission passes only when its result class is `correct` or `partially_correct`, the score is at least **60%**, no mandatory criterion is missing, no stated calculation is wrong, and relevance is at least the floor. Missing rubric data never approves work; it returns `needs_review`.
 
-The result includes an **advisory score** (for example 7 of 10), a status per criterion (`met`, `partial`, `missing`), strengths, missing elements, next steps and a confidence value. The score is never a final grade, the criteria are marked `draft`, and no criterion can fail a student on its own.
+The result includes an **advisory score** (for example 7 of 10), a result class (`correct`, `partially_correct`, `incorrect`, `irrelevant`, `incomplete` or `needs_review`), a status per criterion (`met`, `partial`, `missing`), mandatory flags, calculation errors, strengths, missing elements, next steps and a confidence value. The score is never a final grade, the criteria are marked `draft`, and a passing percentage cannot override a missing mandatory requirement.
 
 ### How the text is read
 
@@ -57,7 +57,11 @@ The result includes an **advisory score** (for example 7 of 10), a status per cr
 - The rubrics are a draft derived from existing activity content. They need subject-teacher review before any use as a grade.
 - No agreement study against human scoring has been run. Do not describe the evaluator as validated.
 
-Returned work is never counted, and approved work cannot be edited or submitted again (HTTP 409).
+Returned work is never counted, and passing work cannot be edited or submitted again (HTTP 409).
+
+## Legacy approval migration
+
+Saved work from the old completion-only evaluator is re-evaluated when the student opens the programme, activity, progress page, certificate page or dashboard. The server and the browser-local backend both check the saved evaluation version. Missing or outdated evaluations are recalculated from the original answer and attachment using the current activity rubric. The new result is saved, programme progress is recalculated, an optional invalid certificate is revoked, and the earlier status is kept in append-only evaluation history and submission events. A former approval that no longer passes becomes `needs_revision` and is editable again. A legacy approval that still passes stays `approved`. Failed evaluations are kept for an explicit retry, not re-run on every page load.
 
 ## Progress calculation
 

@@ -3,6 +3,28 @@
 All dates are the commit dates in this repository. There are no version tags; the
 short commit hash identifies each change.
 
+## 2026-12-16 — Re-evaluate legacy approvals and rebuild the result panel
+
+- Re-evaluate saved submissions that have no evaluation or an older evaluator
+  version when the student opens the programme, activity, dashboard, progress or
+  certificate page. Both browser-local storage and the server database are
+  covered. History is append-only and records the previous status.
+- A legacy approval for random text becomes Irrelevant with 0/10, is removed from
+  programme progress, and becomes editable for resubmission. A legacy approval
+  for correct work stays passed after the current rubric check.
+- Removed the no-rubric approval fallback. Missing rubric data now gives Needs
+  review and never approves work.
+- Added repeated-noise and keyword-stuffing checks so those answers get zero
+  credit. A clear Irrelevant or Incorrect result does not ask for teacher review.
+- Rebuilt the activity result panel with classification, score, percentage,
+  relevance, correctness, completeness, criterion results, strengths, gaps,
+  corrections, resubmission availability, evaluation date and previous status.
+- Updated student screens to say Passed or Not passed — revision required, and
+  never show a green Approved state for failed work.
+- Added regression tests for the exact screenshot random text, legacy random and
+  correct approvals, progress recalculation, duplicate-load safety, failed
+  evaluation retry and resubmission.
+
 ## 2026-12-15 — Real evaluation for every activity
 
 - Added rubrics for the 20 general library activities, including

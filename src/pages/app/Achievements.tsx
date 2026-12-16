@@ -42,7 +42,7 @@ export function Achievements() {
 
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Assessments completed" value={assessments} note={`${data.assessment.preSubmitted} baseline · ${data.assessment.postSubmitted} follow-up`} />
-        <Stat label="Activities approved" value={progress.summary.activitiesCompleted} note="Completion-checked work" />
+        <Stat label="Activities passed" value={progress.summary.activitiesCompleted} note="Work that passed the rubric check" />
         <Stat label="Academic records" value={records} note="Self-reported subject grades" />
         <Stat label="Certificates" value={certificates.filter((row) => row.status === 'valid').length} note={completion ? `${completion.percent}% of requirements` : 'See requirements'} />
       </div>
@@ -81,11 +81,11 @@ export function Achievements() {
         <Card className="p-5">
           <div className="flex items-center gap-2">
             <AwardIcon className="h-4 w-4 text-brand" aria-hidden />
-            <h2 className="text-[15px] font-semibold text-ink">Recent approved activities</h2>
+            <h2 className="text-[15px] font-semibold text-ink">Recent passed activities</h2>
           </div>
           {progress.completedActivities.length === 0 ? (
             <p className="mt-3 text-[13px] leading-relaxed text-muted">
-              Approved improvement activities appear here once their completion check passes. Open the{' '}
+              Passed improvement activities appear here once they meet the activity rubric. Open the{' '}
               <Link to="/app/program" className="font-medium text-brand hover:underline">Improvement Program</Link> to start one.
             </p>
           ) : (
@@ -117,7 +117,7 @@ export function Achievements() {
               <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
                 {stage.academicAverage === null ? 'No academic records yet.' : `Academic average ${stage.academicAverage}%.`}
               </p>
-              <p className="mt-1 text-[11px] text-faint">{stage.activities} approved activity record{stage.activities === 1 ? '' : 's'}</p>
+              <p className="mt-1 text-[11px] text-faint">{stage.activities} passed activity record{stage.activities === 1 ? '' : 's'}</p>
             </div>
           ))}
         </div>

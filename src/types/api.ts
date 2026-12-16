@@ -358,10 +358,12 @@ export interface StrandEvaluation {
   strengths: string[];
   missing: string[];
   improvements: string[];
-  rubricVersion?: string;
+  rubricVersion?: string | null;
   rubricStatus: string;
   evaluationStatus?: 'evaluated' | 'requires_review' | 'failed';
   evaluatedAt?: string | null;
+  previousStatus?: string | null;
+  reEvaluationReason?: string | null;
   criterionWeightsTotal?: number;
 }
 
@@ -388,6 +390,8 @@ export interface EvaluationHistoryItem {
   score: number | null;
   maxScore: number | null;
   percent: number | null;
+  previousStatus?: string | null;
+  reason?: string | null;
   createdAt: string;
 }
 

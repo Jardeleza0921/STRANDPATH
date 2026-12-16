@@ -12,27 +12,27 @@ export const activityStatusMeta: Record<ActivityStatus, { label: string; tone: T
   in_progress: {
     label: 'In progress',
     tone: 'brand',
-    description: 'Your draft is saved. Submit when the work is ready for the completion check.'
+    description: 'Your draft is saved. Submit when the work is ready for the rubric check.'
   },
   submitted: {
     label: 'Submitted',
     tone: 'accent',
-    description: 'This older submission was waiting for administrator review. Submit it again for the automatic check.'
+    description: 'This older submission was waiting for administrator review. Submit it again for the built-in rubric check.'
   },
   under_review: {
     label: 'Under review',
     tone: 'accent',
-    description: 'This older submission was awaiting review. Submit it again for the automatic check.'
+    description: 'This older submission was awaiting review. Submit it again for the built-in rubric check.'
   },
   needs_revision: {
-    label: 'Needs revision',
+    label: 'Not passed — revision required',
     tone: 'warn',
-    description: 'Read the automatic check feedback, revise your work and resubmit.'
+    description: 'Read the evaluation feedback, revise your work and resubmit.'
   },
   completed: {
-    label: 'Approved',
+    label: 'Passed',
     tone: 'success',
-    description: 'This work passed the automatic completion check. It counts toward your programme.'
+    description: 'This work passed the activity rubric and counts toward your programme.'
   }
 };
 
@@ -40,8 +40,8 @@ export const submissionStatusLabel: Record<SubmissionStatus, string> = {
   draft: 'Draft',
   submitted: 'Submitted',
   under_review: 'Under review',
-  needs_revision: 'Needs revision',
-  approved: 'Approved'
+  needs_revision: 'Not passed — revision required',
+  approved: 'Passed'
 };
 
 export function formatFileSize(bytes: number): string {

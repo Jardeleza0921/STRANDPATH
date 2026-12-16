@@ -40,7 +40,7 @@ export function evaluateCompletion({ submittedQuestionnaires = 0, approvedActivi
     },
     {
       key: 'activities',
-      label: 'Improvement activities approved',
+      label: 'Improvement activities passed',
       complete: approvedActivities >= required.activities,
       current: approvedActivities,
       required: required.activities

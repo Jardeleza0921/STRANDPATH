@@ -108,7 +108,7 @@ export function AdminSettings() {
                 onChange={(e) => setForm({ ...form, requirements: { ...form.requirements, questionnaires: Number(e.target.value) } })}
               />
             </Field>
-            <Field label="Approved activities" htmlFor="req-activities" hint="Completion-checked programme activities">
+            <Field label="Passed activities" htmlFor="req-activities" hint="Programme activities that passed the rubric check">
               <TextInput
                 id="req-activities"
                 type="number"

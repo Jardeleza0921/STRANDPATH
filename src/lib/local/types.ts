@@ -172,6 +172,8 @@ export interface LocalEvaluationHistoryRecord {
   score: number | null;
   maxScore: number | null;
   percent: number | null;
+  previousStatus?: string | null;
+  reason?: string | null;
   evaluation: StrandEvaluation | null;
   createdAt: string;
 }

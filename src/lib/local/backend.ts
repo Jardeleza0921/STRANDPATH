@@ -29,7 +29,7 @@ import {
   evaluateCompletion,
   normalizeRequirements
 } from '../../../shared/certification.js';
-import { evaluateSubmission, summarizeEvaluations } from '../../../shared/evaluation.js';
+import { EVALUATION_VERSION, evaluateSubmission, summarizeEvaluations } from '../../../shared/evaluation.js';
 import { maskName, redactFeedback } from '../../../shared/privacy.js';
 import {
   ANNOUNCEMENT_AUDIENCES,
@@ -358,6 +358,8 @@ function submissionDetail(db: LocalDatabase, record: LocalSubmissionRecord): Sub
         score: row.score,
         maxScore: row.maxScore,
         percent: row.percent,
+        previousStatus: row.previousStatus ?? null,
+        reason: row.reason ?? null,
         createdAt: row.createdAt
       }))
   };
@@ -562,6 +564,17 @@ function issueCertificate(db: LocalDatabase, user: LocalUserRecord): void {
     body: 'All requirements are met from your own approved records. Open My certificates to view it.',
     href: '/app/certificates'
   });
+}
+
+/** Remove a certificate when re-evaluation shows the requirements are no longer met. */
+function revokeInvalidCertificateLocal(db: LocalDatabase, user: LocalUserRecord): void {
+  if (completionFor(db, user.id).met) return;
+  const stamp = now();
+  for (const row of db.certificates) {
+    if (row.userId !== user.id || row.revokedAt) continue;
+    row.revokedAt = stamp;
+    row.revokeReason = 'An activity approval was re-evaluated and no longer meets the certificate requirements.';
+  }
 }
 
 function ticketPayload(ticket: LocalTicketRecord): SupportTicket {
@@ -1042,9 +1055,10 @@ function writeSubmission(
 ): unknown {
   return updateDb((db) => {
     const { program, activity: state } = programActivityState(db, id, user.id);
+    reconcileLocalEvaluations(db);
     const existing = submissionFor(db, state.id);
     if (existing?.status === 'approved') {
-      throw new ApiError(409, 'ALREADY_APPROVED', 'This activity has already been approved and cannot be changed.');
+      throw new ApiError(409, 'ALREADY_APPROVED', 'This activity has already passed and cannot be changed.');
     }
     if (existing && (existing.status === 'submitted' || existing.status === 'under_review')) {
       throw new ApiError(409, 'WAITING_REVIEW', 'This work is already waiting for review.');
@@ -1088,7 +1102,9 @@ function writeSubmission(
         answer,
         attachment: record.attachment,
         responses,
-        timestamp
+        timestamp,
+        previousStatus: existing?.status ?? 'draft',
+        reason: 'submission'
       });
       checkScore = result.checkScore;
       checkFeedback = result.checkFeedback;
@@ -1120,9 +1136,19 @@ function applyLocalEvaluation(
   program: LocalProgramRecord,
   state: LocalProgramActivityRecord,
   record: LocalSubmissionRecord,
-  input: { answer: string; attachment: LocalAttachment | null; responses: unknown[]; timestamp: string }
+  input: {
+    answer: string;
+    attachment: LocalAttachment | null;
+    responses: unknown[];
+    timestamp: string;
+    previousStatus?: LocalSubmissionStatus;
+    reason?: string;
+    silentIfApproved?: boolean;
+  }
 ): { status: LocalSubmissionStatus; checkScore: number | null; checkFeedback: string | null } {
   const seed = ACTIVITIES.find((row) => row.slug === state.activitySlug);
+  const previousStatus = input.previousStatus ?? record.status;
+  const reason = input.reason ?? 'submission';
   let evaluation: ReturnType<typeof evaluateSubmission>;
   try {
     evaluation = evaluateSubmission({
@@ -1137,7 +1163,7 @@ function applyLocalEvaluation(
     evaluation = {
       status: 'needs_revision',
       checkScore: null,
-      feedback: 'The automatic check could not run. Your work is saved. Use Try the automatic check again to retry.',
+      feedback: 'The built-in check could not run. Your work is saved. Use Try the evaluation again to retry.',
       notes: ['Evaluation failed'],
       evaluation: {
         version: 'built-in-failed',
@@ -1152,29 +1178,60 @@ function applyLocalEvaluation(
         relevance: 0,
         confidence: 0,
         reviewRequired: false,
-        reviewReasons: ['The automatic check stopped before it could read this work.'],
+        reviewReasons: ['The built-in check stopped before it could read this work.'],
         strengths: [],
         missing: [],
-        improvements: ['Try the automatic check again. If it still fails, send a support request.'],
+        improvements: ['Try the evaluation again. If it still fails, send a support request.'],
         rubricStatus: 'failed',
         evaluationStatus: 'failed'
       },
       validation: null
     } as unknown as ReturnType<typeof evaluateSubmission>;
   }
-  const value = evaluation.evaluation ?? null;
-  if (value) {
-    value.evaluatedAt = input.timestamp;
-    if (!value.evaluationStatus) value.evaluationStatus = value.reviewRequired ? 'requires_review' : 'evaluated';
+  const value =
+    evaluation.evaluation ??
+    ({
+      version: EVALUATION_VERSION,
+      method: 'built-in-text-analysis',
+      activitySlug: state.activitySlug,
+      activityTitle: seed?.title ?? state.activitySlug,
+      strand: program.strandSlug,
+      strandName: null,
+      criteria: [],
+      score: 0,
+      maxScore: 0,
+      percent: 0,
+      relevance: 0,
+      confidence: 0,
+      reviewRequired: false,
+      reviewReasons: ['The self-check was not complete, so the written work was not scored yet.'],
+      strengths: [],
+      missing: [],
+      improvements: ['Complete the self-check correctly, then submit again.'],
+      classification: 'incomplete' as const,
+      calculationErrors: [],
+      mandatoryMissing: [],
+      rubricStatus: 'not_scored',
+      rubricVersion: null,
+      evaluationStatus: 'evaluated' as const
+    });
+  value.evaluatedAt = input.timestamp;
+  if (!value.evaluationStatus) value.evaluationStatus = value.reviewRequired ? 'requires_review' : 'evaluated';
+  if (reason === 'legacy-reevaluation') {
+    value.previousStatus = previousStatus;
+    value.reEvaluationReason = 'legacy-approval';
   }
   const approved = evaluation.status === 'approved';
+  const migrating = reason === 'legacy-reevaluation';
   record.evaluation = value;
   record.status = evaluation.status as LocalSubmissionStatus;
-  record.revision += 1;
-  record.submittedAt = input.timestamp;
+  if (!migrating) {
+    record.revision += 1;
+    record.submittedAt = input.timestamp;
+  }
   record.reviewedAt = approved ? input.timestamp : null;
   record.reviewerId = null;
-  record.reviewerName = 'Automatic completion check';
+  record.reviewerName = 'Built-in rubric evaluation';
   record.feedback = evaluation.feedback;
   state.checkScore = evaluation.checkScore;
   state.responses = input.responses as (number | null)[];
@@ -1182,11 +1239,15 @@ function applyLocalEvaluation(
     state.status = 'completed';
     state.completedAt = input.timestamp;
     state.reflection = input.answer;
-    if (program.activities.every((row) => row.status === 'completed')) program.status = 'completed';
+    if (program.status !== 'archived') {
+      program.status = program.activities.every((row) => row.status === 'completed') ? 'completed' : 'active';
+    }
     issueCertificate(db, user);
   } else {
     state.status = 'in_progress';
     state.completedAt = null;
+    if (program.status === 'completed') program.status = 'active';
+    revokeInvalidCertificateLocal(db, user);
   }
   if (!Array.isArray(db.evaluationHistory)) db.evaluationHistory = [];
   db.evaluationHistory.push({
@@ -1199,35 +1260,86 @@ function applyLocalEvaluation(
     score: value?.score ?? null,
     maxScore: value?.maxScore ?? null,
     percent: value?.percent ?? null,
+    previousStatus,
+    reason,
     evaluation: value,
     createdAt: input.timestamp
   });
+  const note = migrating
+    ? `Re-evaluated with rubric ${value?.version ?? EVALUATION_VERSION}. Previous status: ${previousStatus}. ${evaluation.feedback}`
+    : evaluation.feedback;
   recordEvent(
     db,
     record,
     approved ? 'approved' : 'returned',
-    { role: 'system', name: 'Automatic completion check' },
-    evaluation.feedback
+    { role: 'system', name: 'Built-in rubric evaluation' },
+    note
   );
   const failed = value?.evaluationStatus === 'failed';
   const review = value?.evaluationStatus === 'requires_review';
-  notifyLocal(db, user.id, {
-    kind: 'evaluation',
-    title: failed
-      ? 'The automatic check could not finish'
-      : approved
-        ? 'Your activity was approved'
-        : 'Your activity needs another pass',
-    body: failed
-      ? 'Your work is saved. Open the activity and try the automatic check again.'
-      : approved
-        ? `The automatic check accepted your work${value ? ` with ${value.score} of ${value.maxScore} (${value.percent}%)` : ''}. Open the activity to read the criterion-by-criterion feedback.`
-        : review
-          ? 'The check was not certain about this work. Read the feedback and ask your teacher if needed.'
-          : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
-    href: `/app/program/activities/${state.id}`
-  });
+  const quiet = Boolean(input.silentIfApproved) && approved;
+  if (!quiet) {
+    const earlierApprovalLost = migrating && previousStatus === 'approved' && !approved;
+    notifyLocal(db, user.id, {
+      kind: 'evaluation',
+      title: failed
+        ? 'The built-in check could not finish'
+        : earlierApprovalLost
+          ? 'An earlier activity approval needs revision'
+          : approved
+            ? 'Your activity passed'
+            : 'Your activity needs another pass',
+      body: failed
+        ? 'Your work is saved. Open the activity and try the evaluation again.'
+        : earlierApprovalLost
+          ? 'An older approval was checked against the current rubric and did not pass. Your work is saved. Open the activity to read the feedback and revise it.'
+          : approved
+            ? `The rubric check passed your work${value ? ` with ${value.score} of ${value.maxScore} (${value.percent}%)` : ''}. Open the activity to read the criterion-by-criterion feedback.`
+            : review
+              ? 'The check was not certain about this work. Read the feedback and ask your teacher if needed.'
+              : 'The rubric check found parts to strengthen. Open the activity to see what to add.',
+      href: `/app/program/activities/${state.id}`
+    });
+  }
   return { status: record.status, checkScore: evaluation.checkScore, checkFeedback: evaluation.feedback };
+}
+
+function localEvaluationIsCurrent(record: LocalSubmissionRecord): boolean {
+  if (record.status !== 'approved' && record.status !== 'needs_revision') return true;
+  const value = record.evaluation;
+  // A failed check waits for the student to use the retry button. It is not
+  // re-run on every page load.
+  if (value?.evaluationStatus === 'failed') return true;
+  if (!value || value.version !== EVALUATION_VERSION) return false;
+  if (record.status === 'approved' && !['correct', 'partially_correct'].includes(value.classification ?? '')) return false;
+  return true;
+}
+
+/**
+ * Re-evaluate old approvals and old completion-only checks stored in this
+ * browser. The original answer and attachment stay in place. Earlier statuses
+ * remain in the append-only evaluation history.
+ */
+function reconcileLocalEvaluations(db: LocalDatabase): number {
+  let changed = 0;
+  for (const record of db.submissions) {
+    if (localEvaluationIsCurrent(record)) continue;
+    const program = db.programs.find((row) => row.id === record.programId);
+    const state = program?.activities.find((row) => row.id === record.programActivityId);
+    const user = db.users.find((row) => row.id === record.userId);
+    if (!program || !state || !user) continue;
+    applyLocalEvaluation(db, user, program, state, record, {
+      answer: record.answer ?? '',
+      attachment: record.attachment ?? null,
+      responses: Array.isArray(state.responses) ? state.responses : [],
+      timestamp: now(),
+      previousStatus: record.status,
+      reason: 'legacy-reevaluation',
+      silentIfApproved: true
+    });
+    changed += 1;
+  }
+  return changed;
 }
 
 /* ------------------------------------------------------------- the router */
@@ -1953,6 +2065,7 @@ function readDbRoute<T>(
   search: string
 ): T | Promise<T> {
   const db = readDb();
+  if (reconcileLocalEvaluations(db)) writeDb(db);
 
   if (route === 'GET /auth/me') {
     const session = db.session;
@@ -2540,10 +2653,11 @@ function readDbRoute<T>(
     if (method === 'POST' && action === '/retry-evaluation') {
       return updateDb((current) => {
         const { program, activity: state } = programActivityState(current, id, user.id);
+        reconcileLocalEvaluations(current);
         const record = submissionFor(current, state.id);
         if (!record) throw new ApiError(404, 'NO_SUBMISSION', 'No saved work to check yet.');
         if (record.status === 'approved') {
-          throw new ApiError(409, 'ALREADY_APPROVED', 'This activity is already approved.');
+          throw new ApiError(409, 'ALREADY_APPROVED', 'This activity has already passed.');
         }
         const result = applyLocalEvaluation(current, user, program, state, record, {
           answer: record.answer,

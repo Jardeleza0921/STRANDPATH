@@ -70,7 +70,7 @@ export function readDb(): LocalDatabase {
       return {
         ...submission,
         status: 'needs_revision' as const,
-        feedback: 'Administrator review is no longer used. Submit this work again so the automatic completion check can approve it.',
+        feedback: 'Administrator review is no longer used. Submit this work again so the built-in rubric check can evaluate it.',
         reviewerName: null,
         reviewedAt: null
       };

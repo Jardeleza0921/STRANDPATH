@@ -160,7 +160,7 @@ export function Dashboard() {
               {[data.profile?.gradeLevel, data.profile?.school ?? data.profile?.city].filter(Boolean).join(' · ') ||
                 'Grade and school are not set yet.'}{' '}
               {programme
-                ? `Your ${programme.strandSlug.toUpperCase()} programme has ${programme.progress.completed} of ${programme.progress.total} activities approved.`
+                ? `Your ${programme.strandSlug.toUpperCase()} programme has ${programme.progress.completed} of ${programme.progress.total} activities passed.`
                 : latest
                   ? 'Your baseline is recorded. Choose a strand to build your programme.'
                   : 'Start with the pre-assessment to record your baseline.'}
@@ -248,7 +248,7 @@ export function Dashboard() {
           <div className="mt-3 grid grid-cols-2 gap-2.5">
             <div className="rounded-md border border-line bg-canvas px-3 py-2">
               <p className="text-[17px] font-semibold tabular-nums leading-none text-ink">{programme?.progress.completed ?? 0}/{programme?.progress.total ?? 0}</p>
-              <p className="mt-1 text-[11px] text-muted">Activities approved</p>
+              <p className="mt-1 text-[11px] text-muted">Activities passed</p>
             </div>
             <div className="rounded-md border border-line bg-canvas px-3 py-2">
               <p className="text-[17px] font-semibold tabular-nums leading-none text-ink">{programme?.progress.awaitingReview ?? 0}</p>
@@ -364,7 +364,7 @@ export function Dashboard() {
                 value={`${data.program.progress.completed}/${data.program.progress.total}`}
                 tone="success"
                 label="Improvement programme"
-                caption="Approved activities in your current plan"
+                caption="Passed activities in your current plan"
               />
             ) : (
               <StandingEmpty
@@ -544,7 +544,7 @@ export function Dashboard() {
             {data.program && data.program.progress.hasActivities ? (
               <DonutChart
                 data={[
-                  { label: 'Completed', value: data.program.progress.completed, tone: 'success' as const },
+                  { label: 'Passed', value: data.program.progress.completed, tone: 'success' as const },
                   { label: 'In progress', value: data.program.progress.inProgress, tone: 'brand' as const },
                   {
                     label: 'Needs revision',
@@ -703,10 +703,10 @@ export function Dashboard() {
                 <p className="mt-3 text-[14px] font-medium text-ink">{data.program.name}</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted">{data.program.goal}</p>
                 <div className="mt-3">
-                  <ScoreBar percent={data.program.progress.percent} tone="success" label="Approved programme activities" />
+                  <ScoreBar percent={data.program.progress.percent} tone="success" label="Passed programme activities" />
                 </div>
                 <p className="mt-2 text-[12px] text-muted">
-                  {data.program.progress.completed} of {data.program.progress.total} activities approved
+                  {data.program.progress.completed} of {data.program.progress.total} activities passed
                   {data.program.progress.needsRevision > 0 ? ` · ${data.program.progress.needsRevision} needs revision` : ''}
                 </p>
                 <div className="mt-3">

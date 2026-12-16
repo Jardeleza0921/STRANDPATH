@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -247,6 +247,8 @@ CREATE TABLE IF NOT EXISTS activity_evaluation_history (
   score REAL,
   max_score REAL,
   percent REAL,
+  previous_status TEXT,
+  reason TEXT,
   evaluation_json TEXT,
   created_at TEXT NOT NULL
 );
@@ -430,7 +432,9 @@ export function migrate(db) {
     ['notifications', 'kind', 'TEXT'],
     ['notifications', 'href', 'TEXT'],
     ['notifications', 'dismissed_at', 'TEXT'],
-    ['announcements', 'notified_at', 'TEXT']
+    ['announcements', 'notified_at', 'TEXT'],
+    ['activity_evaluation_history', 'previous_status', 'TEXT'],
+    ['activity_evaluation_history', 'reason', 'TEXT']
   ];
   for (const [table, column, definition] of additions) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -447,7 +451,7 @@ export function migrate(db) {
   db.exec(`
     UPDATE activity_submissions
        SET status = 'needs_revision',
-           feedback = 'Administrator review is no longer used. Submit this work again so the automatic completion check can approve it.',
+           feedback = 'Administrator review is no longer used. Submit this work again so the built-in rubric check can evaluate it.',
            reviewer_name = NULL,
            reviewed_at = NULL
      WHERE status IN ('submitted', 'under_review')
@@ -461,7 +465,7 @@ export function migrate(db) {
 
 export const now = () => new Date().toISOString();
 
-export function recordEvaluationHistory(db, { submissionId, userId, evaluation, createdAt }) {
+export function recordEvaluationHistory(db, { submissionId, userId, evaluation, createdAt, previousStatus = null, reason = null }) {
   const stamp = createdAt ?? now();
   const value = evaluation ?? null;
   const status = value?.evaluationStatus
@@ -474,8 +478,8 @@ export function recordEvaluationHistory(db, { submissionId, userId, evaluation, 
   return run(
     db,
     `INSERT INTO activity_evaluation_history
-       (submission_id, user_id, version, rubric_version, evaluation_status, score, max_score, percent, evaluation_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (submission_id, user_id, version, rubric_version, evaluation_status, score, max_score, percent, previous_status, reason, evaluation_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     submissionId,
     userId,
     value?.version ?? 'unknown',
@@ -484,6 +488,8 @@ export function recordEvaluationHistory(db, { submissionId, userId, evaluation, 
     value?.score ?? null,
     value?.maxScore ?? null,
     value?.percent ?? null,
+    previousStatus,
+    reason,
     value ? JSON.stringify(value) : null,
     stamp
   );

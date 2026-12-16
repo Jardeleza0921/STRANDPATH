@@ -4,11 +4,12 @@ import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, run, now } from '../db.js';
+import { DatabaseSync } from 'node:sqlite';
+import { openDb, get, run, now, migrate } from '../db.js';
 import { seed } from '../seed.js';
 import { createApp } from '../app.js';
 import { ACTIVITIES } from '../../shared/content.js';
-import { evaluateSubmission } from '../../shared/evaluation.js';
+import { EVALUATION_VERSION, evaluateSubmission } from '../../shared/evaluation.js';
 import { ACTIVITY_RUBRICS } from '../../shared/strand-rubrics.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'strandpath-student-'));
@@ -101,6 +102,30 @@ async function prepareProgram(c, strandSlug, grade = 'Grade 8') {
   return generated.body.program;
 }
 
+test('database migration adds previous status and reason to evaluation history', () => {
+  const oldDir = mkdtempSync(join(tmpdir(), 'strandpath-old-db-'));
+  const old = new DatabaseSync(join(oldDir, 'old.db'));
+  old.exec(`CREATE TABLE activity_evaluation_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    submission_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    version TEXT NOT NULL,
+    rubric_version TEXT,
+    evaluation_status TEXT NOT NULL,
+    score REAL,
+    max_score REAL,
+    percent REAL,
+    evaluation_json TEXT,
+    created_at TEXT NOT NULL
+  )`);
+  migrate(old);
+  const columns = old.prepare('PRAGMA table_info(activity_evaluation_history)').all().map((row) => row.name);
+  assert.ok(columns.includes('previous_status'));
+  assert.ok(columns.includes('reason'));
+  assert.equal(old.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, '9');
+  old.close();
+});
+
 /* ---------------------------------------------------- evaluation integrity */
 
 test('every rubric carries explicit criterion weights that total 100 percent', () => {
@@ -142,6 +167,9 @@ test('evaluation saves criterion weights, evidence, status and honest failures',
 /* ------------------------------------------- budget-a-school-week regression */
 
 const budget = ACTIVITIES.find((row) => row.slug === 'budget-a-school-week');
+const SCREENSHOT_RANDOM_TEXT = 'Rhaahhaahhvjvvibioonpnonpajjjsjsjsjsjsjsjsssssssssssaaaaaaaaassssssndom';
+const COMPLETE_BUDGET =
+  'My plan for one school week: transport 50 pesos, food 100 pesos, and materials 30 pesos, for a total plan of 180 pesos. Actual amounts: Monday transport 45, food 100; Tuesday transport 50, food 95; Wednesday transport 45, food 110; Thursday transport 50, food 90; Friday transport 50, food 105. My comparison table shows a plan total of 900 and an actual total of 885. The biggest difference was on Wednesday because I bought extra food for a group project.';
 
 function budgetResult(answer) {
   return evaluateSubmission({ answer, activity: budget, strand: null });
@@ -218,6 +246,146 @@ test('every activity in the library has an evaluation rubric and an attachment-o
   }
 });
 
+test('the exact screenshot random text is Irrelevant with 0/10 and not approved', () => {
+  const result = budgetResult(SCREENSHOT_RANDOM_TEXT);
+  assert.equal(result.status, 'needs_revision');
+  assert.equal(result.evaluation.classification, 'irrelevant');
+  assert.equal(result.evaluation.score, 0);
+  assert.equal(result.evaluation.maxScore, 10);
+  assert.equal(result.evaluation.percent, 0);
+  assert.match(result.feedback, /does not address/i);
+  assert.match(result.feedback, /Budget a school week/i);
+  assert.match(result.feedback, /revise/i);
+});
+
+test('repeated meaningless text and keyword stuffing get zero credit', () => {
+  const repeated = budgetResult('food food food food food food food food food food food food food food food food');
+  assert.equal(repeated.status, 'needs_revision');
+  assert.equal(repeated.evaluation.classification, 'irrelevant');
+  assert.equal(repeated.evaluation.score, 0);
+
+  const stuffed = budgetResult(
+    'plan estimate budget transport food materials allowance fare planned day monday tuesday wednesday thursday friday actual spent table compare comparison difference total biggest because higher'
+  );
+  assert.equal(stuffed.status, 'needs_revision');
+  assert.equal(stuffed.evaluation.classification, 'irrelevant');
+  assert.equal(stuffed.evaluation.score, 0);
+  assert.equal(stuffed.evaluation.percent, 0);
+});
+
+test('missing rubric never approves work automatically', () => {
+  const result = evaluateSubmission({
+    answer: 'This is a long enough answer that should never be approved without a rubric at all.',
+    activity: null,
+    strand: null
+  });
+  assert.equal(result.status, 'needs_revision');
+  assert.equal(result.evaluation.classification, 'needs_review');
+  assert.equal(result.evaluation.score, 0);
+  assert.ok(!/approved/i.test(result.feedback));
+});
+
+async function createLegacyBudgetProgram(email, answer) {
+  const s = await registerStudent(email, 'Grade 8');
+  const p = await prepareProgram(s.client, 'gas', 'Grade 8');
+  run(db, 'DELETE FROM program_activities WHERE program_id = ?', p.id);
+  const budgetActivity = get(db, "SELECT id FROM activities WHERE slug = 'budget-a-school-week'");
+  assert.ok(budgetActivity, 'budget activity exists');
+  const stamp = now();
+  const pa = run(
+    db,
+    "INSERT INTO program_activities (program_id, activity_id, sequence, status, reflection, response) VALUES (?, ?, 1, 'completed', ?, '[]')",
+    p.id,
+    budgetActivity.id,
+    answer
+  );
+  run(
+    db,
+    `INSERT INTO activity_submissions
+       (program_activity_id, program_id, user_id, activity_id, strand_slug, status, answer, revision,
+        submitted_at, reviewed_at, reviewer_name, feedback, evaluation_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'approved', ?, 1, ?, ?, 'Automatic completion check', ?, NULL, ?, ?)`,
+    pa.id,
+    p.id,
+    s.id,
+    budgetActivity.id,
+    p.strandSlug,
+    answer,
+    stamp,
+    stamp,
+    'Automatically checked against this activity’s completion requirements. This is a completion check, not a grade.',
+    stamp,
+    stamp
+  );
+  run(db, "UPDATE programs SET status = 'completed', updated_at = ? WHERE id = ?", stamp, p.id);
+  return { student: s, program: p, activityId: pa.id };
+}
+
+test('legacy approval of the screenshot random text is re-evaluated, removed from progress and can be resubmitted', async () => {
+  const legacy = await createLegacyBudgetProgram('legacy-random@student.local', SCREENSHOT_RANDOM_TEXT);
+
+  const current = await legacy.student.client.request('GET', '/api/programs/current');
+  assert.equal(current.status, 200);
+  const program = current.body.program;
+  const activity = program.activities[0];
+  assert.equal(activity.status, 'needs_revision');
+  assert.equal(activity.submission.status, 'needs_revision');
+  assert.equal(activity.submission.answer, SCREENSHOT_RANDOM_TEXT, 'the original answer is kept');
+  assert.equal(activity.submission.evaluation.classification, 'irrelevant');
+  assert.equal(activity.submission.evaluation.score, 0);
+  assert.equal(activity.submission.evaluation.maxScore, 10);
+  assert.equal(activity.submission.evaluation.version, EVALUATION_VERSION);
+  assert.equal(program.progress.completed, 0, 'legacy approval no longer counts toward progress');
+  assert.equal(program.progress.percent, 0);
+  assert.equal(program.status, 'active', 'a false completion is removed from the programme');
+  const detail = await legacy.student.client.request('GET', `/api/program-activities/${legacy.activityId}`);
+  assert.equal(detail.status, 200);
+  const migrated = detail.body.submission.history.find((row) => row.reason === 'legacy-reevaluation');
+  assert.ok(migrated, 'the migration is recorded in evaluation history');
+  assert.equal(migrated.previousStatus, 'approved', 'the earlier approval stays on record as history');
+
+  const historyCount = detail.body.submission.history.length;
+  await legacy.student.client.request('GET', '/api/programs/current');
+  await legacy.student.client.request('GET', `/api/program-activities/${legacy.activityId}`);
+  const secondDetail = await legacy.student.client.request('GET', `/api/program-activities/${legacy.activityId}`);
+  assert.equal(secondDetail.body.submission.history.length, historyCount, 'a page reload does not evaluate twice');
+
+  const locked = await legacy.student.client.request('POST', `/api/program-activities/${legacy.activityId}/draft`, {
+    answer: COMPLETE_BUDGET
+  });
+  assert.equal(locked.status, 200, 'a re-evaluated non-passing activity is editable again');
+  const revise = await legacy.student.client.request('POST', `/api/program-activities/${legacy.activityId}/submit`, {
+    answer: COMPLETE_BUDGET
+  });
+  assert.equal(revise.status, 200);
+  assert.equal(revise.body.submission.status, 'approved');
+  assert.equal(revise.body.submission.evaluation.classification, 'correct');
+  assert.ok(revise.body.submission.evaluation.score >= 6);
+  const after = await legacy.student.client.request('GET', `/api/program-activities/${legacy.activityId}`);
+  assert.ok(after.body.submission.history.length > historyCount, 'resubmission adds history without overwriting the migration');
+  const afterProgram = await legacy.student.client.request('GET', `/api/programs/${legacy.program.id}`);
+  assert.equal(afterProgram.body.program.progress.completed, 1);
+  assert.equal(afterProgram.body.program.progress.percent, 100);
+  assert.equal(afterProgram.body.program.status, 'completed');
+});
+
+test('legacy approval of a correct budget is kept after current rubric re-evaluation', async () => {
+  const legacy = await createLegacyBudgetProgram('legacy-correct@student.local', COMPLETE_BUDGET);
+  const current = await legacy.student.client.request('GET', `/api/programs/${legacy.program.id}`);
+  const program = current.body.program;
+  const activity = program.activities[0];
+  assert.equal(activity.status, 'completed');
+  assert.equal(activity.submission.status, 'approved');
+  assert.equal(activity.submission.evaluation.classification, 'correct');
+  assert.equal(activity.submission.evaluation.version, EVALUATION_VERSION);
+  assert.equal(program.progress.completed, 1);
+  assert.equal(program.progress.percent, 100);
+  const detail = await legacy.student.client.request('GET', `/api/program-activities/${legacy.activityId}`);
+  const migrated = detail.body.submission.history.find((row) => row.reason === 'legacy-reevaluation');
+  assert.ok(migrated);
+  assert.equal(migrated.previousStatus, 'approved');
+});
+
 /* ------------------------------------------------ real submission workflow */
 
 let student;
@@ -290,6 +458,35 @@ test('approved work stays locked against retry', async () => {
   assert.ok(approved, 'the substantive answer was approved');
   const retry = await student.client.request('POST', `/api/program-activities/${approved.id}/retry-evaluation`);
   assert.equal(retry.status, 409);
+});
+
+test('a failed evaluation keeps the answer and a retry records a new result', async () => {
+  const retryStudent = await registerStudent('retry-failure@student.local', 'Grade 8');
+  const retryProgram = await prepareProgram(retryStudent.client, 'gas', 'Grade 8');
+  const target = retryProgram.activities[0];
+  const original = get(db, 'SELECT objectives FROM activities WHERE id = ?', target.activityId);
+  assert.ok(original);
+  const rubric = ACTIVITY_RUBRICS[target.slug];
+  const answer = `${target.title}. ${rubric.criteria.map((row) => row.looksFor).join('. ')}. I recorded 3 checks and 10 cm because the table shows the result.`;
+  const responses = target.check ? target.check.map((question) => question.answer) : [];
+  try {
+    run(db, 'UPDATE activities SET objectives = ? WHERE id = ?', JSON.stringify('broken'), target.activityId);
+    const failed = await retryStudent.client.request('POST', `/api/program-activities/${target.id}/submit`, {
+      answer,
+      responses
+    });
+    assert.equal(failed.status, 200);
+    assert.equal(failed.body.submission.status, 'needs_revision');
+    assert.equal(failed.body.submission.evaluation.evaluationStatus, 'failed');
+    assert.equal(failed.body.submission.answer, answer, 'the answer is kept when evaluation fails');
+  } finally {
+    run(db, 'UPDATE activities SET objectives = ? WHERE id = ?', original.objectives, target.activityId);
+  }
+  const retry = await retryStudent.client.request('POST', `/api/program-activities/${target.id}/retry-evaluation`);
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.submission.answer, answer);
+  assert.notEqual(retry.body.submission.evaluation.evaluationStatus, 'failed');
+  assert.ok(retry.body.submission.history.length >= 2, 'the failed attempt and the retry both stay on record');
 });
 
 /* ------------------------------------------------------------ profile data */

@@ -288,9 +288,9 @@ export function askAgent({ question = '', profile = null } = {}) {
         `I can read your saved activity evaluations. Your programme has ${evaluated.length} evaluated ${evaluated.length === 1 ? 'activity' : 'activities'}, with ${programme.progress.completed} of ${programme.progress.total} approved so far.`,
         `**${latest.title}**: ${latest.score.score} of ${latest.score.maxScore} (${latest.score.percent}%). ${
           latest.evaluationStatus === 'requires_review'
-            ? 'The automatic check was not certain about this work, so ask your teacher to go through it with you.'
+            ? 'The built-in check was not certain about this work, so ask your teacher to go through it with you.'
             : latest.evaluationStatus === 'failed'
-              ? 'The automatic check did not finish. Your work is saved; try it again on the activity page.'
+              ? 'The built-in check did not finish. Your work is saved; try it again on the activity page.'
               : ''
         }`.trim()
       ];

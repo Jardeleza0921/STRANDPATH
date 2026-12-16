@@ -34,7 +34,7 @@ import {
   evaluateCompletion,
   normalizeRequirements
 } from '../shared/certification.js';
-import { evaluateSubmission, summarizeEvaluations } from '../shared/evaluation.js';
+import { EVALUATION_VERSION, evaluateSubmission, summarizeEvaluations } from '../shared/evaluation.js';
 import { maskName, redactFeedback } from '../shared/privacy.js';
 import { notify, notifyAdmins } from './notify.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -257,6 +257,26 @@ function issueCertificate(db, user) {
   return get(db, 'SELECT * FROM certificates WHERE id = ?', id);
 }
 
+/** Remove a certificate when re-evaluation shows the requirements are no longer met. */
+function revokeInvalidCertificate(db, user) {
+  const completion = studentCompletion(db, user.id);
+  if (completion.met) return null;
+  const active = get(db, 'SELECT * FROM certificates WHERE user_id = ? AND revoked_at IS NULL', user.id);
+  if (!active) return null;
+  const stamp = now();
+  const reason = 'An activity approval was re-evaluated and no longer meets the certificate requirements.';
+  run(db, 'UPDATE certificates SET revoked_at = ?, revoke_reason = ? WHERE id = ?', stamp, reason, active.id);
+  run(
+    db,
+    'INSERT INTO certificate_events (certificate_id, action, note, created_at) VALUES (?, ?, ?, ?)',
+    active.id,
+    'revoked',
+    reason,
+    stamp
+  );
+  return active.id;
+}
+
 function certificatePayload(row) {
   if (!row) return null;
   return {
@@ -374,11 +394,13 @@ function evaluationHistory(db, submissionId) {
     id: Number(row.id),
     version: row.version,
     rubricVersion: row.rubric_version,
-    evaluationStatus: row.evaluation_status,
-    score: row.score,
-    maxScore: row.max_score,
-    percent: row.percent,
-    createdAt: row.created_at
+          evaluationStatus: row.evaluation_status,
+      score: row.score,
+      maxScore: row.max_score,
+      percent: row.percent,
+      previousStatus: row.previous_status ?? null,
+      reason: row.reason ?? null,
+      createdAt: row.created_at
   }));
 }
 
@@ -804,6 +826,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   /* --------------------------------------------------- certificates */
 
   router.get('/api/certificates', async ({ user }) => {
+    reconcileLegacyEvaluations(user);
     const completion = studentCompletion(db, user.id);
     const rows = all(db, 'SELECT * FROM certificates WHERE user_id = ? ORDER BY issued_at DESC', user.id);
     return {
@@ -1075,6 +1098,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   /* ----------------------------------------------------------- dashboard */
 
   router.get('/api/dashboard', async ({ user }) => {
+    reconcileLegacyEvaluations(user);
     const profile = getProfile(db, user.id);
     const submitted = all(db, "SELECT * FROM assessments WHERE user_id = ? AND status = 'submitted' ORDER BY submitted_at DESC, id DESC", user.id);
     const inProgress = get(
@@ -1151,6 +1175,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   const STRAND_CATEGORY_MIN = 0.06;
 
   function ownedActivity(user, id) {
+    reconcileLegacyEvaluations(user);
     const row = get(
       db,
       "SELECT pa.*, p.user_id, p.id AS program_id, p.strand_slug FROM program_activities pa JOIN programs p ON p.id = pa.program_id WHERE pa.id = ?",
@@ -1199,7 +1224,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   function saveSubmission(user, row, body, submit) {
     const existing = get(db, 'SELECT * FROM activity_submissions WHERE program_activity_id = ?', row.id);
     if (existing && existing.status === 'approved') {
-      throw new HttpError(409, 'This activity has already been approved and cannot be changed.');
+      throw new HttpError(409, 'This activity has already passed and cannot be changed.');
     }
     if (existing && (existing.status === 'submitted' || existing.status === 'under_review')) {
       throw new HttpError(409, 'This work is already waiting for review.');
@@ -1250,7 +1275,13 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
 
     if (submit) {
       const responses = Array.isArray(body.responses) ? body.responses : [];
-      applyAutomaticEvaluation(user, row, submissionId, { answer, attachment: attachment ?? null, responses });
+      applyAutomaticEvaluation(user, row, submissionId, {
+        answer,
+        attachment: attachment ?? null,
+        responses,
+        previousStatus: existing?.status ?? 'draft',
+        reason: 'submission'
+      });
     } else {
       addSubmissionEvent(submissionId, 'draft_saved', user, null);
       run(
@@ -1272,11 +1303,16 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   }
 
   /**
-   * Run the automatic check on stored work and save the result. The work is
-   * always kept: if the check throws, the submission is returned with a
+   * Run the built-in rubric check on stored work and save the result. The work
+   * is always kept: if the check throws, the submission is returned with a
    * failed evaluation and can be retried without typing the answer again.
    */
-  function applyAutomaticEvaluation(user, row, submissionId, { answer, attachment, responses }) {
+  function applyAutomaticEvaluation(
+    user,
+    row,
+    submissionId,
+    { answer, attachment, responses, previousStatus = null, reason = 'submission', silentIfApproved = false }
+  ) {
     const activity = get(
       db,
       'SELECT slug, title, objectives, instructions, completion_criteria, check_questions, strand_slug FROM activities WHERE id = ?',
@@ -1306,7 +1342,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
       result = {
         status: 'needs_revision',
         checkScore: null,
-        feedback: 'The automatic check could not run. Your work is saved. Use Try the automatic check again to retry.',
+        feedback: 'The built-in check could not run. Your work is saved. Use Try the evaluation again to retry.',
         evaluation: {
           version: 'built-in-failed',
           method: 'built-in-text-analysis',
@@ -1320,29 +1356,62 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
           relevance: 0,
           confidence: 0,
           reviewRequired: false,
-          reviewReasons: ['The automatic check stopped before it could read this work.'],
+          reviewReasons: ['The built-in check stopped before it could read this work.'],
           strengths: [],
           missing: [],
-          improvements: ['Try the automatic check again. If it still fails, send a support request.'],
+          improvements: ['Try the evaluation again. If it still fails, send a support request.'],
+          classification: 'needs_review',
+          calculationErrors: [],
+          mandatoryMissing: [],
           rubricStatus: 'failed',
           evaluationStatus: 'failed'
         }
       };
     }
-    const evaluation = result.evaluation ?? null;
+    let evaluation = result.evaluation ?? null;
     const reviewedAt = now();
-    if (evaluation) {
-      evaluation.evaluatedAt = reviewedAt;
-      if (!evaluation.evaluationStatus) {
-        evaluation.evaluationStatus = evaluation.reviewRequired ? 'requires_review' : 'evaluated';
-      }
+    if (!evaluation) {
+      // A self-check failure stops before rubric scoring. Store a versioned
+      // record so the same saved work is not re-evaluated on every page load.
+      evaluation = {
+        version: EVALUATION_VERSION,
+        method: 'built-in-text-analysis',
+        activitySlug: activity?.slug ?? '',
+        activityTitle: activity?.title ?? '',
+        strand: row.strand_slug,
+        criteria: [],
+        score: 0,
+        maxScore: 0,
+        percent: 0,
+        relevance: 0,
+        confidence: 0,
+        reviewRequired: false,
+        reviewReasons: ['The self-check was not complete, so the written work was not scored yet.'],
+        strengths: [],
+        missing: [],
+        improvements: ['Complete the self-check correctly, then submit again.'],
+        classification: result.checkScore !== null ? 'incorrect' : 'incomplete',
+        calculationErrors: [],
+        mandatoryMissing: [],
+        rubricStatus: 'not_scored',
+        rubricVersion: null,
+        evaluationStatus: 'evaluated'
+      };
+    }
+    evaluation.evaluatedAt = reviewedAt;
+    if (!evaluation.evaluationStatus) {
+      evaluation.evaluationStatus = evaluation.reviewRequired ? 'requires_review' : 'evaluated';
+    }
+    if (reason === 'legacy-reevaluation') {
+      evaluation.previousStatus = previousStatus ?? null;
+      evaluation.reEvaluationReason = 'legacy-approval';
     }
     const approved = result.status === 'approved';
     tx(db, () => {
       run(
         db,
         `UPDATE activity_submissions SET status = ?, reviewed_at = ?, reviewer_id = NULL,
-           reviewer_name = 'Automatic completion check', feedback = ?, evaluation_json = ?, updated_at = ? WHERE id = ?`,
+           reviewer_name = 'Built-in rubric evaluation', feedback = ?, evaluation_json = ?, updated_at = ? WHERE id = ?`,
         result.status,
         approved ? reviewedAt : null,
         result.feedback,
@@ -1360,50 +1429,124 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
         JSON.stringify(responses ?? []),
         row.id
       );
+      const current = get(db, 'SELECT status FROM programs WHERE id = ?', row.program_id);
       if (approved) {
         const remaining = get(
           db,
           "SELECT COUNT(*) AS n FROM program_activities WHERE program_id = ? AND status != 'completed'",
           row.program_id
         );
-        run(
-          db,
-          'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?',
-          Number(remaining.n) === 0 ? 'completed' : 'active',
-          reviewedAt,
-          row.program_id
-        );
+        const nextStatus =
+          current?.status === 'archived' ? 'archived' : Number(remaining.n) === 0 ? 'completed' : 'active';
+        run(db, 'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?', nextStatus, reviewedAt, row.program_id);
         issueCertificate(db, user);
       } else {
-        run(db, 'UPDATE programs SET updated_at = ? WHERE id = ?', reviewedAt, row.program_id);
+        const nextStatus = current?.status === 'completed' ? 'active' : current?.status ?? 'active';
+        run(db, 'UPDATE programs SET status = ?, updated_at = ? WHERE id = ?', nextStatus, reviewedAt, row.program_id);
+        revokeInvalidCertificate(db, user);
       }
-      recordEvaluationHistory(db, { submissionId, userId: user.id, evaluation, createdAt: reviewedAt });
+      recordEvaluationHistory(db, {
+        submissionId,
+        userId: user.id,
+        evaluation,
+        createdAt: reviewedAt,
+        previousStatus,
+        reason
+      });
     });
-    addSubmissionEvent(
-      submissionId,
-      approved ? 'approved' : 'returned',
-      { id: null, role: 'system', name: 'Automatic completion check' },
-      result.feedback
-    );
+    const actor = { id: null, role: 'system', name: 'Built-in rubric evaluation' };
+    const eventNote =
+      reason === 'legacy-reevaluation'
+        ? `Re-evaluated with rubric ${evaluation?.version ?? EVALUATION_VERSION}. Previous status: ${previousStatus ?? 'unknown'}. ${result.feedback}`
+        : result.feedback;
+    addSubmissionEvent(submissionId, approved ? 'approved' : 'returned', actor, eventNote);
     const failed = evaluation?.evaluationStatus === 'failed';
     const review = evaluation?.evaluationStatus === 'requires_review';
-    notify(db, user.id, {
-      kind: 'evaluation',
-      title: failed
-        ? 'The automatic check could not finish'
-        : approved
-          ? 'Your activity was approved'
-          : 'Your activity needs another pass',
-      body: failed
-        ? 'Your work is saved. Open the activity and try the automatic check again.'
-        : approved
-          ? `The automatic check accepted your work${evaluation ? ` with ${evaluation.score} of ${evaluation.maxScore} (${evaluation.percent}%)` : ''}. Open the activity to read the criterion-by-criterion feedback.`
-          : review
-            ? 'The check was not certain about this work. Read the feedback and ask your teacher if needed.'
-            : 'The automatic check found parts to strengthen. Open the activity to see what to add.',
-      href: `/app/program/activities/${row.id}`
-    });
+    const quiet = silentIfApproved && approved;
+    if (!quiet) {
+      const earlierApprovalLost = reason === 'legacy-reevaluation' && previousStatus === 'approved' && !approved;
+      notify(db, user.id, {
+        kind: 'evaluation',
+        title: failed
+          ? 'The built-in check could not finish'
+          : earlierApprovalLost
+            ? 'An earlier activity approval needs revision'
+            : approved
+              ? 'Your activity passed'
+              : 'Your activity needs another pass',
+        body: failed
+          ? 'Your work is saved. Open the activity and try the evaluation again.'
+          : earlierApprovalLost
+            ? 'An older approval was checked against the current rubric and did not pass. Your work is saved. Open the activity to read the feedback and revise it.'
+            : approved
+              ? `The rubric check passed your work${evaluation ? ` with ${evaluation.score} of ${evaluation.maxScore} (${evaluation.percent}%)` : ''}. Open the activity to read the criterion-by-criterion feedback.`
+              : review
+                ? 'The check was not certain about this work. Read the feedback and ask your teacher if needed.'
+                : 'The rubric check found parts to strengthen. Open the activity to see what to add.',
+        href: `/app/program/activities/${row.id}`
+      });
+    }
     return { status: result.status, checkScore: result.checkScore, checkFeedback: result.feedback, evaluation };
+  }
+
+  /** A saved result is current only when it was produced by this evaluator. */
+  function evaluationIsCurrent(submission) {
+    if (!submission) return true;
+    if (!['approved', 'needs_revision'].includes(submission.status)) return true;
+    const value = parseJson(submission.evaluation_json, null);
+    // A failed check waits for the student to use the retry button. It is not
+    // re-run on every page load.
+    if (value?.evaluationStatus === 'failed') return true;
+    if (!value || value.version !== EVALUATION_VERSION) return false;
+    if (submission.status === 'approved' && !['correct', 'partially_correct'].includes(value.classification)) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Re-evaluate old approvals and old completion-only checks from the student's
+   * saved answer. History is append-only and the prior status is recorded.
+   */
+  function reconcileLegacyEvaluations(user) {
+    const rows = all(
+      db,
+      `SELECT s.*, pa.id AS pa_id, pa.program_id AS pa_program_id, pa.activity_id AS pa_activity_id,
+              pa.response AS pa_response
+       FROM activity_submissions s
+       JOIN program_activities pa ON pa.id = s.program_activity_id
+       JOIN programs p ON p.id = pa.program_id
+       WHERE p.user_id = ?`,
+      user.id
+    );
+    let changed = 0;
+    for (const saved of rows) {
+      if (evaluationIsCurrent(saved)) continue;
+      const attachment = saved.attachment_name
+        ? {
+            name: saved.attachment_name,
+            type: saved.attachment_type,
+            size: Number(saved.attachment_size),
+            data: saved.attachment_data
+          }
+        : null;
+      const row = {
+        id: Number(saved.pa_id),
+        program_id: Number(saved.pa_program_id),
+        activity_id: Number(saved.pa_activity_id),
+        strand_slug: saved.strand_slug
+      };
+      applyAutomaticEvaluation(user, row, Number(saved.id), {
+        answer: saved.answer ?? '',
+        attachment,
+        responses: parseJson(saved.pa_response, []),
+        previousStatus: saved.status,
+        reason: 'legacy-reevaluation',
+        silentIfApproved: true
+      });
+      changed += 1;
+    }
+    return changed;
   }
 
   function pickActivitiesFor(category, percent, exclude = [], strandSlug) {
@@ -1539,11 +1682,13 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   }, { auth: true });
 
   router.get('/api/programs/current', async ({ user }) => {
+    reconcileLegacyEvaluations(user);
     const program = currentProgram(db, user.id);
     return { body: { program: program ? programPayload(db, program) : null } };
   }, { auth: true });
 
   router.get('/api/programs/:id', async ({ user, params }) => {
+    reconcileLegacyEvaluations(user);
     return { body: { program: programPayload(db, getProgram(db, Number(params.id), user.id)) } };
   }, { auth: true });
 
@@ -1659,6 +1804,7 @@ export function createApp({ db, distDir = resolve('dist'), serveClient = true, m
   /* ------------------------------------------------------------- progress */
 
   router.get('/api/progress', async ({ user }) => {
+    reconcileLegacyEvaluations(user);
     const rows = all(
       db,
       "SELECT * FROM assessments WHERE user_id = ? AND status = 'submitted' ORDER BY submitted_at",

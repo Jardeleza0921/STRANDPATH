@@ -22,7 +22,7 @@ export const MIN_ANSWER_LENGTH = 40;
 export const PASS_SCORE = 60;
 export const CONFIDENCE_FLOOR = 0.6;
 export const RELEVANCE_FLOOR = 0.06;
-export const EVALUATION_VERSION = `built-in-1.2-rubric-${RUBRIC_VERSION}`;
+export const EVALUATION_VERSION = `built-in-1.3-rubric-${RUBRIC_VERSION}`;
 
 /** Result classes shown to students. */
 export const CLASSIFICATIONS = {
@@ -98,6 +98,26 @@ function hitsNeeded(termCount) {
   return Math.min(3, Math.max(1, Math.ceil(termCount / 3)));
 }
 
+/**
+ * Detect text that only looks like work: one word repeated many times, or a
+ * bare list of keywords with no statement, number or table mark. This is a
+ * guard against keyword stuffing and repeated noise, not a style score.
+ */
+function contentQuality(text) {
+  const raw = String(text ?? '');
+  const words = raw.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const uniqueRatio = words.length ? new Set(words).size / words.length : 0;
+  const repeatedNoise = words.length >= 8 && uniqueRatio < 0.18;
+  const statementLike =
+    /\b(i|we|my|our|me|us|is|are|was|were|be|been|am|have|has|had|do|does|did|will|would|can|could|bought|made|used|recorded|estimated|need|needs)\b/i.test(
+      raw
+    ) ||
+    /[:=]/.test(raw) ||
+    /\d/.test(raw);
+  const keywordList = words.length >= 12 && !statementLike;
+  return { repeatedNoise, keywordList };
+}
+
 function requirementMet(criterion, answer, attachment) {
   if (criterion.requires === 'number') return hasNumber(answer);
   if (criterion.requires === 'unit') return hasUnit(answer);
@@ -117,7 +137,9 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
   const analysis = analyzeAnswer(answer);
   const words = analysis.words;
   const keyTerms = activityKeyTerms(activity);
-  const relevance = weightedCoverage(keyTerms, tokens);
+  let relevance = weightedCoverage(keyTerms, tokens);
+  const quality = contentQuality(answer);
+  if (quality.repeatedNoise || quality.keywordList) relevance = Math.min(relevance, 0.04);
 
   const rubricMax = rubric.criteria.reduce((sum, row) => sum + row.points, 0);
   const criteria = rubric.criteria.map((criterion) => {
@@ -180,8 +202,10 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
   let met = criteria.filter((row) => row.status === 'met');
   let partial = criteria.filter((row) => row.status === 'partial');
   let missing = criteria.filter((row) => row.status === 'missing');
-  const irrelevant = relevance < RELEVANCE_FLOOR && met.length === 0;
   const attachmentOnly = Boolean(attachment) && words < 25 && met.length === 0;
+  const irrelevant =
+    !attachmentOnly &&
+    ((relevance < RELEVANCE_FLOOR && met.length === 0) || quality.repeatedNoise || quality.keywordList);
   if (irrelevant && !attachmentOnly) {
     // An irrelevant answer earns no correctness credit at all.
     for (const row of criteria) {
@@ -212,7 +236,7 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
 
   const reviewReasons = [];
   if (reviewRequired) reviewReasons.push('The text is too short or too far from the activity to check with confidence.');
-  if (attachment && words < 40) reviewReasons.push('The evidence is in the attached file, which the automatic check does not read.');
+  if (attachment && words < 40) reviewReasons.push('The evidence is in the attached file, which the built-in check does not read.');
   if (missing.length === criteria.length) reviewReasons.push('None of the expected elements were found in the text.');
 
   let classification;
@@ -225,6 +249,9 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
   else if (met.length + partial.length > 0) classification = 'partially_correct';
   else classification = 'incorrect';
 
+  // A clear irrelevance or calculation error does not need teacher review:
+  // the result is already definitive and the student can revise it.
+  const finalReviewRequired = reviewRequired && !['irrelevant', 'incorrect'].includes(classification);
   const strengths = met.map((row) => row.label).slice(0, 4);
   const improvements = [...mandatoryMissing, ...missing, ...partial]
     .filter((row, index, list) => list.findIndex((other) => other.id === row.id) === index)
@@ -247,7 +274,7 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
     percent,
     relevance: Number(relevance.toFixed(2)),
     confidence,
-    reviewRequired,
+    reviewRequired: finalReviewRequired,
     reviewReasons,
     classification,
     calculationErrors,
@@ -257,7 +284,7 @@ function evaluateCriteria({ answer, attachment, activity, strand }) {
     improvements,
     rubricVersion: RUBRIC_VERSION,
     rubricStatus: RUBRIC_STATUS,
-    evaluationStatus: reviewRequired ? 'requires_review' : 'evaluated',
+    evaluationStatus: finalReviewRequired ? 'requires_review' : 'evaluated',
     criterionWeightsTotal: criteria.reduce((sum, row) => sum + row.weight, 0)
   };
 }
@@ -312,14 +339,14 @@ export function summarizeEvaluations(evaluations) {
 function feedbackLines(evaluation) {
   if (!evaluation) return [];
   const lines = [
-    `Suggested score: ${evaluation.score} of ${evaluation.maxScore} (${evaluation.percent}%). These criteria are a draft and are not a grade.`
+    `Score: ${evaluation.score} of ${evaluation.maxScore} (${evaluation.percent}%). These rubric criteria are a draft and are not a final grade.`
   ];
   if (evaluation.strengths.length) lines.push(`Met: ${evaluation.strengths.join('; ')}.`);
   const gaps = [...evaluation.missing, ...evaluation.criteria.filter((row) => row.status === 'partial').map((row) => row.label)];
   if (gaps.length) lines.push(`Still thin or missing: ${gaps.slice(0, 4).join('; ')}.`);
   for (const improvement of evaluation.improvements) lines.push(improvement);
   if (evaluation.reviewRequired) {
-    lines.push('The automatic check is not certain about this work. Ask your teacher to go through it with you.');
+    lines.push('The built-in check is not certain about this work. Ask your teacher to go through it with you.');
   }
   return lines;
 }
@@ -373,7 +400,6 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
     notes.push(`Self-check ${checkScore}%`);
   }
 
-  const analysis = analyzeAnswer(text);
   const evaluation = evaluateCriteria({ answer: text, attachment, activity, strand });
 
   if (text.length < MIN_ANSWER_LENGTH && !attachment) {
@@ -388,21 +414,39 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
   }
 
   if (!evaluation) {
-    // No activity details were supplied, so only the basic rule can be used.
+    // No rubric is available. Never approve work that was not evaluated.
     return {
-      status: 'approved',
+      status: 'needs_revision',
       checkScore,
       feedback: [
-        'Automatically checked against this activity’s completion requirements.',
-        attachment ? 'Your attachment was recorded.' : null,
-        checkScore !== null ? `Self-check score: ${checkScore}%.` : null,
-        `Response length: ${analysis.words} ${analysis.words === 1 ? 'word' : 'words'}.`,
-        'This is a completion check, not a grade. Keep the feedback and use it in your next activity.'
-      ]
-        .filter(Boolean)
-        .join(' '),
-      notes,
-      evaluation: null,
+        'Result: Needs review. This activity has no usable rubric, so the system cannot approve the work automatically.',
+        'Your answer is saved. Ask your teacher to review it, or try again after the rubric is available.'
+      ].join('\n\n'),
+      notes: [...notes, 'No rubric available'],
+      evaluation: {
+        version: EVALUATION_VERSION,
+        method: 'built-in-text-analysis',
+        activitySlug: activity?.slug ?? '',
+        activityTitle: activity?.title ?? '',
+        strand: strand ?? activity?.strand ?? null,
+        criteria: [],
+        score: 0,
+        maxScore: 0,
+        percent: 0,
+        relevance: 0,
+        confidence: 0,
+        reviewRequired: true,
+        reviewReasons: ['This activity has no usable rubric, so no score was calculated.'],
+        strengths: [],
+        missing: [],
+        improvements: ['Ask your teacher to review this work.'],
+        classification: 'needs_review',
+        calculationErrors: [],
+        mandatoryMissing: [],
+        rubricStatus: 'unavailable',
+        rubricVersion: null,
+        evaluationStatus: 'requires_review'
+      },
       validation
     };
   }
@@ -412,12 +456,13 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
 
   if (classification === 'irrelevant') {
     const target = activity?.objectives?.[0] ?? activity?.title ?? 'this activity';
+    const activityLabel = activity?.title ? `"${activity.title}"` : 'this activity';
     return {
       status: 'needs_revision',
       checkScore,
       feedback: [
-        'Result: Irrelevant. Your response does not seem to answer this activity yet. It was kept, and you can revise it.',
-        `What this activity asks for: ${target}.`,
+        `Result: Irrelevant. Your response does not address ${activityLabel} yet. It was kept, and you can revise it.`,
+        `What ${activityLabel} asks for: ${target}.`,
         `Submission requirements: ${activity?.completionCriteria ?? 'follow the instructions on this page.'}`
       ].join('\n\n'),
       notes: [...notes, 'Not yet about this activity'],
@@ -431,7 +476,7 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
       status: 'needs_revision',
       checkScore,
       feedback: [
-        'Result: Needs review. The automatic check could not read this work with confidence. Your answer is saved.',
+        'Result: Needs review. The built-in check could not read this work with confidence. Your answer is saved.',
         evaluation.reviewReasons[0] ?? 'Ask your teacher to go through this work with you.',
         ...evaluation.improvements.slice(0, 2)
       ].join('\n\n'),
@@ -479,13 +524,12 @@ export function evaluateSubmission({ answer = '', attachment = null, check = nul
   }
 
   const lines = [
-    'Automatically checked against this activity’s completion requirements.',
+    'Evaluated against this activity’s rubric.',
     `Result: ${label} with ${evaluation.score} of ${evaluation.maxScore} (${evaluation.percent}%).`,
     attachment ? 'Your attachment was recorded.' : null,
     checkScore !== null ? `Self-check score: ${checkScore}%.` : null,
-    `Response length: ${analysis.words} ${analysis.words === 1 ? 'word' : 'words'}.`,
     ...feedbackLines(evaluation),
-    'This is a completion check, not a grade. Keep the feedback and use it in your next activity.'
+    'This is an activity score, not a final grade. Keep the feedback and use it in your next activity.'
   ].filter(Boolean);
 
   return {

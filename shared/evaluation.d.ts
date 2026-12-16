@@ -51,11 +51,13 @@ export interface StrandEvaluationResult {
   strengths: string[];
   missing: string[];
   improvements: string[];
-  rubricVersion: string;
+  rubricVersion: string | null;
   rubricStatus: string;
   evaluationStatus: 'evaluated' | 'requires_review' | 'failed';
   evaluatedAt?: string | null;
-  criterionWeightsTotal: number;
+  previousStatus?: string | null;
+  reEvaluationReason?: string | null;
+  criterionWeightsTotal?: number;
 }
 
 export interface EvaluationSummary {

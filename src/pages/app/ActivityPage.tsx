@@ -153,12 +153,12 @@ export function ActivityPage() {
       const evaluated = data.evaluation;
       setMessage(
         mode === 'draft'
-          ? 'Draft saved. It does not count as complete until you submit it and it passes the automatic check.'
+          ? 'Draft saved. It does not count as complete until you submit it and it passes the rubric check.'
           : data.status === 'approved'
-            ? `Approved by the automatic check${evaluated ? ` with ${evaluated.score}/${evaluated.maxScore} (${evaluated.percent}%)` : ''}. It now counts toward your progress.`
+            ? `Passed${evaluated && evaluated.maxScore > 0 ? ` with ${evaluated.score}/${evaluated.maxScore} (${evaluated.percent}%)` : ''}. It now counts toward your progress.`
             : evaluated?.evaluationStatus === 'failed'
-              ? 'The automatic check could not run. Your work is saved. Use Try the automatic check again.'
-              : 'Returned for revision. Read the criterion feedback, revise your work and resubmit.'
+              ? 'The built-in check could not run. Your work is saved. Use Try the evaluation again.'
+              : 'Not passed — revision required. Read the feedback, revise your work and resubmit.'
       );
       const refreshed = await api.get<ActivityResponse>(`/program-activities/${id}`);
       apply(refreshed);
@@ -177,7 +177,7 @@ export function ActivityPage() {
       await api.post(`/program-activities/${id}/retry-evaluation`);
       const refreshed = await api.get<ActivityResponse>(`/program-activities/${id}`);
       apply(refreshed);
-      setMessage('The automatic check ran again on your saved work.');
+      setMessage('The built-in rubric check ran again on your saved work.');
     } catch (err) {
       setActionError(errorMessage(err));
     } finally {
@@ -191,7 +191,7 @@ export function ActivityPage() {
       await api.post('/support/tickets', {
         subject: `Teacher review request: ${activity.title}`,
         category: 'improvement-programme',
-        message: `Please review my saved work for "${activity.title}". The automatic check was not certain about my answer. I can share my work with my teacher directly.`,
+        message: `Please review my saved work for "${activity.title}". The built-in check was not certain about my answer. I can share my work with my teacher directly.`,
         priority: 'normal'
       });
       setReviewMessage('Review request sent to your guidance office as a support request. Your work stays private to you.');
@@ -247,30 +247,40 @@ export function ActivityPage() {
 
       {submission?.feedback && (needsRevision || status === 'completed') && (
         <div className="mt-4">
-          <Alert tone={needsRevision ? 'warn' : 'success'} title={needsRevision ? 'Automatic check — revision needed' : 'Automatic completion check'}>
+          <Alert
+            tone={needsRevision ? 'warn' : 'success'}
+            title={
+              needsRevision
+                ? submission.evaluation?.classification === 'needs_review'
+                  ? 'Needs review — not passed yet'
+                  : 'Not passed — revision required'
+                : 'Passed — counted as completed'
+            }
+          >
             <p className="whitespace-pre-wrap">{submission.feedback}</p>
+            {needsRevision && <p className="mt-1 text-[12px] font-medium">Not counted as completed.</p>}
             {submission.reviewedAt && (
-              <p className="mt-1 text-[11.5px] opacity-80">Checked {formatDate(submission.reviewedAt, true)}</p>
+              <p className="mt-1 text-[11.5px] opacity-80">Evaluated {formatDate(submission.reviewedAt, true)}</p>
             )}
           </Alert>
         </div>
       )}
 
       {submission?.evaluation && (
-        <EvaluationPanel evaluation={submission.evaluation} history={submission.history ?? []} />
+        <EvaluationPanel evaluation={submission.evaluation} history={submission.history ?? []} passed={status === 'completed'} />
       )}
 
       {submission?.evaluation?.evaluationStatus === 'failed' && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button onClick={() => void retryEvaluation()} disabled={retryBusy} size="sm">
-            {retryBusy ? 'Checking again…' : 'Try the automatic check again'}
+            {retryBusy ? 'Checking again…' : 'Try the evaluation again'}
           </Button>
         </div>
       )}
 
       {submission?.evaluation?.evaluationStatus === 'requires_review' && (
         <div className="mt-4 rounded-lg border border-warn/30 bg-warn-soft px-4 py-3">
-          <p className="text-[13px] font-medium text-warn">The automatic check is not certain about this work.</p>
+          <p className="text-[13px] font-medium text-warn">The built-in check is not certain about this work.</p>
           <p className="mt-0.5 text-[12px] leading-relaxed text-warn/90">
             This score is an automatic reading of your words, not a final grade. Ask your teacher to go through it with you.
           </p>
@@ -351,7 +361,7 @@ export function ActivityPage() {
             <h2 className="text-[15px] font-semibold text-ink">Your work</h2>
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
               Write your response and attach evidence if the activity asks for it. Saving a draft keeps the work
-              private to you. Submitting runs the automatic completion check; only the result is recorded.
+              private to you. Submitting runs the built-in rubric check and saves the result and evaluation history.
             </p>
           </div>
           {submission && (
@@ -440,13 +450,13 @@ export function ActivityPage() {
 
         {!readOnly && confirming && (
           <div className="mt-4 rounded-lg border border-brand-edge bg-brand-soft px-4 py-3">
-            <p className="text-[13px] font-medium text-brand-dark">Submit this work for the completion check?</p>
+            <p className="text-[13px] font-medium text-brand-dark">Submit this work for evaluation?</p>
             <p className="mt-0.5 text-[12px] leading-relaxed text-brand-dark/80">
-              The check runs immediately. If it approves the work, the activity is complete and cannot be edited; if it returns the work, you can revise and resubmit.
+              The rubric check runs immediately. If the work passes, the activity is complete and cannot be edited; if it does not pass, you can revise and resubmit.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Button size="sm" onClick={() => send('submit')} disabled={busy !== null || !canSubmitText}>
-                {busy === 'submit' ? 'Submitting…' : 'Yes, submit for checking'}
+                {busy === 'submit' ? 'Submitting…' : 'Yes, submit for evaluation'}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => setConfirming(false)} disabled={busy !== null}>
                 Cancel
@@ -461,7 +471,7 @@ export function ActivityPage() {
               {busy === 'draft' ? 'Saving…' : 'Save draft'}
             </Button>
             <Button onClick={() => setConfirming(true)} disabled={busy !== null || !canSubmitText}>
-              {needsRevision ? 'Review and resubmit' : 'Submit for checking'}
+              {needsRevision ? 'Review and resubmit' : 'Submit for evaluation'}
             </Button>
             <Button variant="ghost" onClick={requestAlternative}>
               <LifeBuoyIcon className="h-4 w-4" aria-hidden /> Request an alternative
@@ -475,7 +485,7 @@ export function ActivityPage() {
               tone={status === 'completed' ? 'success' : 'info'}
               title={
                 status === 'completed'
-                  ? 'Approved by the automatic completion check'
+                  ? 'Passed — counted as completed'
                   : 'Submitted'
               }
             >
@@ -539,55 +549,137 @@ const CLASSIFICATION_STYLE: Record<string, string> = {
  */
 function EvaluationPanel({
   evaluation,
-  history
+  history,
+  passed
 }: {
   evaluation: StrandEvaluation;
-  history: { id: number; version: string; evaluationStatus: string; score: number | null; maxScore: number | null; percent: number | null; createdAt: string }[];
+  history: {
+    id: number;
+    version: string;
+    evaluationStatus: string;
+    score: number | null;
+    maxScore: number | null;
+    percent: number | null;
+    previousStatus?: string | null;
+    reason?: string | null;
+    createdAt: string;
+  }[];
+  passed: boolean;
 }) {
   const status = evaluation.evaluationStatus ?? (evaluation.reviewRequired ? 'requires_review' : 'evaluated');
   const failed = status === 'failed';
   const calculationErrors = evaluation.calculationErrors ?? [];
+  const mandatoryMissing = evaluation.mandatoryMissing ?? [];
+  const classification = evaluation.classification ?? (passed ? 'correct' : status === 'requires_review' ? 'needs_review' : 'incomplete');
+  const classificationLabel = CLASSIFICATION_LABEL[classification] ?? classification;
+  const scored = !failed && evaluation.maxScore > 0;
+  const metCount = evaluation.criteria.filter((criterion) => criterion.status === 'met').length;
+  const issueList = [
+    ...calculationErrors.map((item) => `Calculation: ${item}`),
+    ...mandatoryMissing.map((item) => `Required part missing: ${item}`),
+    ...evaluation.missing.filter((item) => !mandatoryMissing.includes(item))
+  ].filter((item, index, list) => list.indexOf(item) === index);
+  const correctness =
+    calculationErrors.length > 0
+      ? 'Errors found'
+      : classification === 'correct'
+        ? 'Correct'
+        : classification === 'partially_correct'
+          ? 'Partly correct'
+          : classification === 'incorrect' || classification === 'irrelevant'
+            ? 'Not correct yet'
+            : 'Not scored yet';
+  const completeness = mandatoryMissing.length
+    ? `${mandatoryMissing.length} required part${mandatoryMissing.length === 1 ? '' : 's'} missing`
+    : evaluation.criteria.length
+      ? `${metCount} of ${evaluation.criteria.length} criteria met`
+      : 'Not scored yet';
+  const verdict = failed
+    ? 'EVALUATION FAILED — WORK SAVED, RETRY AVAILABLE'
+    : passed
+      ? 'PASSED — COUNTED AS COMPLETED'
+      : classification === 'needs_review' || status === 'requires_review'
+        ? 'NEEDS REVIEW — NOT PASSED YET'
+        : 'NOT PASSED — REVISION REQUIRED';
+  const verdictNote = failed
+    ? 'Your answer is saved. Use Try the evaluation again.'
+    : passed
+      ? 'This activity counts toward your programme progress.'
+      : classification === 'needs_review' || status === 'requires_review'
+        ? 'Not counted as completed. Your work is kept for review.'
+        : 'Not counted as completed. Revise your answer and resubmit.';
+  const verdictTone = passed
+    ? 'border-success/30 bg-success-soft text-success'
+    : failed || classification === 'irrelevant' || classification === 'incorrect'
+      ? 'border-danger/30 bg-danger-soft text-danger'
+      : 'border-warn/30 bg-warn-soft text-warn';
   return (
     <Card className="mt-5 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">How your answer was checked</h2>
+          <h2 className="text-[15px] font-semibold text-ink">Evaluation result</h2>
           <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-            Built-in text analysis checked your words against this activity&apos;s draft rubric. It is an activity score, not a final grade and not a prediction of your ability.
+            Built-in text analysis checked your answer against this activity&apos;s rubric. It is an activity score, not a final grade and not a prediction of your ability.
           </p>
           <p className="mt-1 text-[11.5px] text-faint">
-            Status: {EVALUATION_STATUS_LABEL[status] ?? status}
-            {evaluation.evaluatedAt ? ` · Checked ${formatDate(evaluation.evaluatedAt, true)}` : ''}
+            Evaluation: {EVALUATION_STATUS_LABEL[status] ?? status}
+            {evaluation.evaluatedAt ? ` · ${formatDate(evaluation.evaluatedAt, true)}` : ''}
             {evaluation.rubricVersion ? ` · Rubric ${evaluation.rubricVersion}` : ''}
           </p>
         </div>
         {!failed && (
           <div className="text-right">
-            <p className="text-[22px] font-semibold tabular-nums text-ink">
-              {evaluation.score}
-              <span className="text-[13px] font-normal text-muted"> / {evaluation.maxScore}</span>
-            </p>
-            <p className="text-[11px] text-faint">
-              {evaluation.percent}% · {Math.round(evaluation.confidence * 100)}% confidence
-            </p>
+            {scored ? (
+              <>
+                <p className="text-[22px] font-semibold tabular-nums text-ink">
+                  {evaluation.score}
+                  <span className="text-[13px] font-normal text-muted"> / {evaluation.maxScore}</span>
+                </p>
+                <p className="text-[11px] text-faint">
+                  {evaluation.percent}% · {Math.round(evaluation.confidence * 100)}% confidence
+                </p>
+              </>
+            ) : (
+              <p className="text-[12px] font-medium text-muted">No rubric score yet</p>
+            )}
           </div>
         )}
       </div>
 
-      {evaluation.classification && !failed && (
+      <div className={`mt-3 rounded-md border px-4 py-3 ${verdictTone}`}>
+        <p className="text-[12px] font-semibold tracking-[0.02em]">{verdict}</p>
+        <p className="mt-0.5 text-[12px] leading-relaxed text-ink">{verdictNote}</p>
+      </div>
+
+      {!failed && (
         <p
-          className={`mt-3 inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-medium ${
-            CLASSIFICATION_STYLE[evaluation.classification] ?? 'border-line bg-canvas text-muted'
+          className={`mt-3 inline-flex items-center rounded-full border px-2.5 py-1 text-[12px] font-semibold uppercase tracking-[0.02em] ${
+            CLASSIFICATION_STYLE[classification] ?? 'border-line bg-canvas text-muted'
           }`}
         >
-          Result: {CLASSIFICATION_LABEL[evaluation.classification] ?? evaluation.classification}
+          Result: {classificationLabel}
         </p>
       )}
 
       {failed && (
         <p className="mt-3 text-[12.5px] leading-relaxed text-warn">
-          {evaluation.reviewReasons[0] ?? 'The automatic check could not read this work.'} Your answer is saved.
+          {evaluation.reviewReasons[0] ?? 'The built-in check could not read this work.'} Your answer is saved.
         </p>
+      )}
+
+      {!failed && (
+        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+          {[
+            { label: 'Relevance', value: `${Math.round((evaluation.relevance ?? 0) * 100)}%` },
+            { label: 'Correctness', value: correctness },
+            { label: 'Completeness', value: completeness }
+          ].map((item) => (
+            <div key={item.label} className="rounded-md border border-line bg-canvas px-3 py-2">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">{item.label}</p>
+              <p className="mt-0.5 text-[12.5px] font-medium text-ink">{item.value}</p>
+            </div>
+          ))}
+        </div>
       )}
 
       {!failed && calculationErrors.length > 0 && (
@@ -614,6 +706,7 @@ function EvaluationPanel({
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-ink">
                   {criterion.label}
+                  {criterion.mandatory && <span className="ml-1.5 text-[11px] font-normal text-danger">required</span>}
                   <span className="ml-1.5 text-[11px] font-normal text-faint">weight {criterion.weight ?? Math.round((criterion.maxPoints * 100) / Math.max(1, evaluation.maxScore))}%</span>
                 </p>
                 <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
@@ -631,34 +724,38 @@ function EvaluationPanel({
         </ul>
       )}
 
-      {!failed && (evaluation.strengths.length > 0 || evaluation.missing.length > 0) && (
+      {!failed && (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {evaluation.strengths.length > 0 && (
-            <div className="rounded-md border border-success/20 bg-success-soft px-4 py-3">
-              <h3 className="text-[12.5px] font-semibold text-success">Strengths you showed</h3>
+          <div className="rounded-md border border-success/20 bg-success-soft px-4 py-3">
+            <h3 className="text-[12.5px] font-semibold text-success">What you did well</h3>
+            {evaluation.strengths.length > 0 ? (
               <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-ink">
                 {evaluation.strengths.map((item) => (
                   <li key={item}>• {item}</li>
                 ))}
               </ul>
-            </div>
-          )}
-          {evaluation.missing.length > 0 && (
-            <div className="rounded-md border border-warn/30 bg-warn-soft px-4 py-3">
-              <h3 className="text-[12.5px] font-semibold text-warn">Missing or partly shown</h3>
+            ) : (
+              <p className="mt-1.5 text-[12.5px] text-muted">No criterion was met yet.</p>
+            )}
+          </div>
+          <div className="rounded-md border border-warn/30 bg-warn-soft px-4 py-3">
+            <h3 className="text-[12.5px] font-semibold text-warn">What was wrong or missing</h3>
+            {issueList.length > 0 ? (
               <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-ink">
-                {evaluation.missing.map((item) => (
+                {issueList.map((item) => (
                   <li key={item}>• {item}</li>
                 ))}
               </ul>
-            </div>
-          )}
+            ) : (
+              <p className="mt-1.5 text-[12.5px] text-muted">No missing requirement was found.</p>
+            )}
+          </div>
         </div>
       )}
 
       {evaluation.improvements.length > 0 && (
         <div className="mt-4 rounded-md bg-canvas px-4 py-3">
-          <h3 className="text-[12.5px] font-semibold text-ink">Next steps</h3>
+          <h3 className="text-[12.5px] font-semibold text-ink">Recommended corrections</h3>
           <ul className="mt-1.5 space-y-1 text-[12.5px] leading-relaxed text-muted">
             {evaluation.improvements.map((item) => (
               <li key={item}>{item}</li>
@@ -667,9 +764,18 @@ function EvaluationPanel({
         </div>
       )}
 
+      {!failed && (
+        <p className="mt-3 text-[12px] leading-relaxed text-muted">
+          <span className="font-medium text-ink">Resubmission:</span>{' '}
+          {passed
+            ? 'Locked because this activity passed.'
+            : 'Available. Edit your answer and submit it for evaluation again.'}
+        </p>
+      )}
+
       {evaluation.reviewRequired && !failed && (
         <p className="mt-3 text-[12px] leading-relaxed text-warn">
-          {evaluation.reviewReasons[0] ?? 'The automatic check is not certain about this work.'} Ask your teacher to go through it with you.
+          {evaluation.reviewReasons[0] ?? 'The built-in check is not certain about this work.'} Ask your teacher to go through it with you.
         </p>
       )}
 
@@ -679,9 +785,16 @@ function EvaluationPanel({
           <ul className="mt-1.5 space-y-1 text-[11.5px] text-muted">
             {history.slice(0, 5).map((row) => (
               <li key={row.id} className="flex flex-wrap justify-between gap-2">
-                <span>{formatDate(row.createdAt, true)} · {EVALUATION_STATUS_LABEL[row.evaluationStatus] ?? row.evaluationStatus}</span>
+                <span>
+                  {formatDate(row.createdAt, true)} ·{' '}
+                  {row.reason === 'legacy-reevaluation'
+                    ? `Earlier ${row.previousStatus === 'approved' ? 'approval' : row.previousStatus ?? 'result'} re-checked`
+                    : EVALUATION_STATUS_LABEL[row.evaluationStatus] ?? row.evaluationStatus}
+                </span>
                 <span className="tabular-nums">
-                  {row.score !== null && row.maxScore !== null ? `${row.score}/${row.maxScore} (${row.percent ?? 0}%)` : '—'}
+                  {row.score !== null && row.maxScore !== null && row.maxScore > 0
+                    ? `${row.score}/${row.maxScore} (${row.percent ?? 0}%)`
+                    : 'Not scored'}
                 </span>
               </li>
             ))}

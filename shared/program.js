@@ -23,8 +23,8 @@ export const STATUS_LABELS = {
   in_progress: 'In progress',
   submitted: 'Submitted',
   under_review: 'Under review',
-  needs_revision: 'Needs revision',
-  completed: 'Approved'
+  needs_revision: 'Not passed — revision required',
+  completed: 'Passed'
 };
 
 /**

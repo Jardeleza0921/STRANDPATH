@@ -39,18 +39,23 @@ function ActivityRow({ activity }: { activity: ProgrammeActivity }) {
             <Chip tone={meta.tone}>{meta.label}</Chip>
             <span className="text-[11.5px] text-muted">{activity.targetCategoryLabel}</span>
             <span className="text-[11.5px] text-faint">{activity.minutes} min</span>
-            {activity.submission?.evaluation && activity.submission.evaluation.evaluationStatus !== 'failed' && (
-              <Chip tone={activity.submission.evaluation.percent >= 60 ? 'success' : 'warn'}>
-                Score {activity.submission.evaluation.percent}% ({activity.submission.evaluation.score}/
-                {activity.submission.evaluation.maxScore})
-              </Chip>
-            )}
+            {activity.submission?.evaluation &&
+              activity.submission.evaluation.evaluationStatus !== 'failed' &&
+              activity.submission.evaluation.maxScore > 0 && (
+                <Chip tone={activity.status === 'completed' ? 'success' : 'warn'}>
+                  {activity.submission.evaluation.classification
+                    ? `${activity.submission.evaluation.classification.replace('_', ' ')} · `
+                    : ''}
+                  Score {activity.submission.evaluation.percent}% ({activity.submission.evaluation.score}/
+                  {activity.submission.evaluation.maxScore})
+                </Chip>
+              )}
           </div>
           <h3 className="mt-1.5 text-[15.5px] font-semibold text-ink">{activity.title}</h3>
           <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{activity.instructions}</p>
           {activity.submission?.feedback && activity.status === 'needs_revision' && (
             <p className="mt-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[12px] leading-relaxed text-warn">
-              <span className="font-semibold">Automatic check:</span> {activity.submission.feedback}
+              <span className="font-semibold">Evaluation:</span> {activity.submission.feedback}
             </p>
           )}
           <p className="mt-1.5 text-[11.5px] text-faint">
@@ -156,8 +161,8 @@ export function Program() {
         title="Improvement Program"
         description={
           program
-            ? `Practice built for ${strandLabel ?? program.strandSlug.toUpperCase()}, sequenced from your latest assessment. Work is checked automatically and counts only when it meets the activity's completion requirements.`
-            : 'A working programme of strand-specific activities: read the instructions, submit your work, and get an automatic completion check.'
+            ? `Practice built for ${strandLabel ?? program.strandSlug.toUpperCase()}, sequenced from your latest assessment. Work is checked against each activity's rubric and counts only when it passes.`
+            : 'A working programme of strand-specific activities: read the instructions, submit your work, and get a built-in rubric evaluation.'
         }
         actions={
           <>
@@ -196,8 +201,8 @@ export function Program() {
                   </p>
                   <ul className="mt-3 space-y-1 text-[12.5px] text-muted">
                     <li>• Every activity is tied to {strandLabel} and a dimension it develops.</li>
-                    <li>• You save drafts and submit when ready; nothing counts as complete until the automatic check approves it.</li>
-                    <li>• If the check returns your work, it explains what to add and you can revise and resubmit.</li>
+                    <li>• You save drafts and submit when ready; nothing counts as complete until it passes the rubric check.</li>
+                    <li>• If the work does not pass, the evaluation explains what to add and you can revise and resubmit.</li>
                   </ul>
                   <div className="mt-4">
                     <Button onClick={generate} disabled={busy}>
@@ -250,8 +255,8 @@ export function Program() {
                 <CircularProgress
                   percent={progress?.percent ?? 0}
                   value={`${progress?.completed ?? 0}/${progress?.total ?? 0}`}
-                  label="Approved activities"
-                  caption={progress?.hasActivities ? `${progress.percent}% approved` : 'No activities yet'}
+                  label="Passed activities"
+                  caption={progress?.hasActivities ? `${progress.percent}% passed` : 'No activities yet'}
                   tone="success"
                   size={104}
                 />
@@ -260,7 +265,7 @@ export function Program() {
 
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                { label: 'Approved', value: progress?.completed ?? 0 },
+                { label: 'Passed', value: progress?.completed ?? 0 },
                 { label: 'In progress', value: progress?.inProgress ?? 0 },
                 { label: 'Needs revision', value: progress?.needsRevision ?? 0 },
                 { label: 'Not started', value: progress?.notStarted ?? 0 }
@@ -274,13 +279,13 @@ export function Program() {
 
             <div className="mt-4">
               <div className="flex items-center justify-between gap-2 text-[11.5px] text-muted">
-                <span>Approved work counts toward your programme</span>
+                <span>Passed work counts toward your programme</span>
                 <span className="tabular-nums">
-                  {progress?.completed ?? 0} of {progress?.total ?? 0} approved
+                  {progress?.completed ?? 0} of {progress?.total ?? 0} passed
                 </span>
               </div>
               <div className="mt-1.5">
-                <ScoreBar percent={progress?.percent ?? 0} tone="success" label="Approved programme activities" />
+                <ScoreBar percent={progress?.percent ?? 0} tone="success" label="Passed programme activities" />
               </div>
             </div>
 
@@ -288,7 +293,7 @@ export function Program() {
               <div className="mt-5 border-t border-line pt-4">
                 <h3 className="text-[13px] font-semibold text-ink">Activity scores from your saved evaluations</h3>
                 <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">
-                  Completion and score are separate. An approved activity counts toward progress even when its score is low. Pending and failed checks are not scored.
+                  Only work that meets the passing rules counts toward progress. A high score does not pass work with a missing required part or a wrong calculation. Pending and failed checks are not scored.
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {[
@@ -345,8 +350,8 @@ export function Program() {
           ) : (
             <>
               <StatusGroup
-                title="Needs revision"
-                description="The automatic check asked for changes. Open the activity to read the feedback and resubmit."
+                title="Not passed — revision required"
+                description="The rubric check asked for changes. Open the activity to read the feedback and resubmit."
                 activities={group(['needs_revision'])}
               />
               <StatusGroup
@@ -360,8 +365,8 @@ export function Program() {
                 activities={group(['not_started'])}
               />
               <StatusGroup
-                title="Approved"
-                description="Work that passed the automatic completion check. Only these count toward progress."
+                title="Passed"
+                description="Work that passed the activity rubric. Only these count toward progress."
                 activities={group(['completed'])}
               />
             </>
@@ -371,7 +376,7 @@ export function Program() {
             <div className="mt-6">
               <Alert tone="success" title="Programme complete">
                 <span className="flex flex-wrap items-center gap-2">
-                  Every activity has been approved. A post-assessment compares your current answers with your
+                  Every activity has passed. A post-assessment compares your current answers with your
                   baseline.
                   <Button to="/app/post-assessment" size="sm">
                     Take the post-assessment
@@ -395,7 +400,7 @@ export function Program() {
 
       {!program && activities.length === 0 && strand && (
         <p className="mt-4 flex items-center gap-1.5 text-[11.5px] text-faint">
-          <ClockIcon className="h-3.5 w-3.5" aria-hidden /> Nothing is marked complete until it passes the automatic completion check.
+          <ClockIcon className="h-3.5 w-3.5" aria-hidden /> Nothing is marked complete until it passes the rubric check.
         </p>
       )}
 
@@ -410,7 +415,7 @@ export function Program() {
 
       {isStaticMode() && (
         <p className="mt-6 rounded-lg border border-line bg-canvas px-4 py-3 text-[11.5px] leading-relaxed text-muted">
-          <span className="font-medium text-ink">This static build:</span> drafts, submissions and automatic checks
+          <span className="font-medium text-ink">This static build:</span> drafts, submissions and rubric checks
           are kept in this browser only. {STATIC_STORAGE_NOTICE} Another device or browser cannot see work saved
           here; use the optional server backend for shared school records.
         </p>
